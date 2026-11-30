@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Temporal Rift Simulation Workbench API
-  version: 9.1.0
+  version: 9.2.0
   description: >-
     Creates immutable experiment manifests whose seat tables assign one policy bundle to each seat,
     and provides durable run control, evidence inspection,
@@ -920,7 +920,10 @@ paths:
         playing can return more judged cases on a later request.
 
         The cases used are the run's succeeded cases of the variant `variantLabel` and the table
-        `tableId`. Every occurrence of a score reason recorded in a seat-era is scored by the engine.
+        `tableId`, restricted by `seeds` when requested. Seed parity uses zero-based positions in
+        the run's ascending list of distinct seeds, before filtering by case state, variant or table.
+        For seeds 100 through 119, `ODD` selects 101, 103, through 119 for both cells and case counts.
+        By default, every occurrence of a score reason recorded in a seat-era is scored by the engine.
         The recorded points are not used at all, so there is no longer an "other" score kept at its
         recorded value. Joined reasons are counted one by one. The seat-era bet outcome is derived as
         today (a win reason of the seat's faction wins over a miss in the same era) and drives resets:
@@ -929,10 +932,40 @@ paths:
         reasons are scored, every escalation whose `resetOn` holds the seat-era's bet outcome resets its
         run to 0; banked points never change.
 
+        An exclusive group credits only the first listed reason that occurred in a seat-era,
+        once at its `reasonPoints` value. All other group occurrences score zero. For the group
+        [ANNIHILATED_OUTCOME, CORRUPTED_OPPONENT_CARD, ANNIHILATION_WASTED], one Annihilate and two
+        Corrupts credit one ANNIHILATED_OUTCOME and zero Corrupts. After pricing the era, apply
+        `minimumEraScore` before ranking seats or adding era scores to totals. For example, a
+        minimum of 0 raises a priced era score of -3 to 0. Bet outcomes still use recorded reasons.
+
         The race is judged after `maxEras`. A case whose game ended earlier by a timeline collapse or at
         its final era is judged where it ended. Any other earlier end is `TRUNCATED`, as today. A truncated
         case enters no ratio and is counted in `truncatedCases`. A run with unfinished cases is re-scored
         over its succeeded cases and returns `complete` false.
+
+        `TOTAL` sums era scores and awards the win to the highest total. `ERA_PLACEMENT` ranks
+        seats with a positive era score from highest to lowest each era. Seats tied on an era score
+        share the sum of the awards for the places they occupy equally. Unlisted places award zero.
+        With awards [2, 1], scores 5, 5, 5 award exactly 1, 1, 1 match points. Scores 6, 3, 3, 0 award
+        exactly 2, 0.5, 0.5, 0. An era without a positive era score awards nothing. Match points
+        accumulate as exact fractions. At the same race endpoint, the highest accumulated match
+        points win. In either format, ties for the highest standing split the win equally.
+
+        With placement, each cell also reports the total-score control on the exact same judged
+        cases and priced era scores, plus the paired difference (placement ratio minus control
+        ratio). Counts report winner-set changes, shared placement wins and fractional winning
+        placement standings. The ratio for each faction is its sum of win shares divided by the
+        number of judged games in which it was seated, multiplied by player count. Re-scoring uses
+        fixed recorded actions.
+
+        `blockBootstrap` adds 95% percentile intervals over seed blocks alongside the normal
+        approximation bounds. Sample whole seed blocks with replacement, preserving all supporting
+        cases in each sampled block. Placement, control and difference use identical cases and
+        identical resampled blocks within each cell. Compute the difference within each resample
+        before taking percentiles. On unchanged cases, repeating the request with the same seed
+        yields identical intervals. A cell supported by fewer than two distinct seeds reports
+        null bootstrap intervals.
 
         A player count and faction with no judged case has no cell, and a player count with no judged
         case reports `judgedCases` 0 and a null `meanEras`; so a run whose cases are all truncated
@@ -942,12 +975,19 @@ paths:
         before any case is read: a reason the run's variant configures that the engine does not price
         (`field` `engine`, the message naming every such reason); an engine reason the run's variant does
         not configure (`field` `engine.reasonPoints[i].scoreReason` or
-        `engine.escalations[i].scoreReasons[j]`). A recorded reason that the variant does not configure
+        `engine.escalations[i].scoreReasons[j]`). An exclusive group name must be unique
+        (`engine.exclusiveGroups[i].name`). A grouped reason must have a flat price and may appear
+        in only one group and in no escalation. Report a conflicting reason at
+        `engine.exclusiveGroups[i].reasons[j]` (for example, `engine.exclusiveGroups[1].reasons[0]`
+        if the second group repeats its first reason from the first group). Increasing
+        awards are refused with `field` `engine.standings.awards`. A missing bootstrap seed is
+        refused with `field` `blockBootstrap.seed`. A recorded reason that the variant does not configure
         fails the request the same way, never counting 0. An unknown run, or a `variantLabel` or `tableId`
         that the run does not contain, returns `404 RESOURCE_NOT_FOUND`.
 
         An opt-in `sweep` replays the same recording under one-point neighbors of scoring parameters,
-        still synchronous and stateless. Each entry names one of `reasonPoints.<scoreReason>`,
+        using the requested standings format and seed selection, still synchronous and stateless.
+        Each entry names one of `reasonPoints.<scoreReason>`,
         `escalations.<name>.base` or `escalations.<name>.increment`, and is evaluated twice with that
         value moved by -1 and by +1 on the same cases. For example `reasonPoints.CORRUPTED_OPPONENT_CARD`
         at 2 compares 1 and 3 to the base. Every valid direction reports its observed change against the
@@ -3284,8 +3324,8 @@ components:
       additionalProperties: false
       required: [ maxEras, reasonPoints ]
       description: >-
-        The rules that turn score reasons into points and decide the race. Every occurrence of
-        a score reason in a seat-era is scored one by one; joined reasons count separately. An
+        The rules that turn score reasons into points and decide the race. By default, each
+        occurrence of a score reason in a seat-era is scored individually, including joined reasons. An
         occurrence of an escalated reason extends that escalation's run to n and scores
         `base + increment x (n - 1)`; any other occurrence scores its `reasonPoints`. After the
         era's reasons are scored, every escalation whose `resetOn` holds the seat-era's bet
@@ -3298,7 +3338,7 @@ components:
           type: integer
           minimum: 1
           maximum: 10
-          description: The race ends after this era; the highest total wins, ties share.
+          description: The era after which the race is judged if the recording reaches it.
         reasonPoints:
           type: array
           minItems: 1
@@ -3314,6 +3354,45 @@ components:
           default: []
           description: Reasons whose points grow within a run; `name` is unique within the array.
           items: { $ref: '#/components/schemas/Escalation' }
+        standings: { $ref: '#/components/schemas/ScoringStandings' }
+        exclusiveGroups:
+          type: array
+          minItems: 0
+          maxItems: 8
+          description: Exclusive credits for re-scoring. Group names are unique within the engine.
+          items: { $ref: '#/components/schemas/ExclusiveCreditGroup' }
+        minimumEraScore:
+          type: integer
+          minimum: -50
+          maximum: 50
+          nullable: true
+          description: Floor applied to each priced seat-era in re-scoring. Omission or null applies no floor.
+    ScoringStandings:
+      type: object
+      additionalProperties: false
+      description: Standings for re-scoring. Omission selects the highest-total race.
+      properties:
+        format: { type: string, enum: [ TOTAL, ERA_PLACEMENT ], default: TOTAL }
+        awards:
+          type: array
+          minItems: 1
+          maxItems: 4
+          default: [ 2, 1 ]
+          description: Non-increasing match-point awards by rank, used only by ERA_PLACEMENT.
+          items: { type: integer, minimum: 0 }
+    ExclusiveCreditGroup:
+      type: object
+      additionalProperties: false
+      required: [ name, reasons ]
+      properties:
+        name: { type: string, pattern: '^[a-z][a-z0-9-]{0,31}$' }
+        reasons:
+          type: array
+          minItems: 2
+          maxItems: 8
+          uniqueItems: true
+          description: In priority order. Only the first listed reason present in a seat-era scores, once.
+          items: { type: string, minLength: 1, maxLength: 64 }
     ReasonPoints:
       type: object
       additionalProperties: false
@@ -3468,6 +3547,39 @@ components:
         ratio: { type: number }
         lower: { type: number }
         upper: { type: number }
+        interval:
+          type: object
+          allOf: [ { $ref: '#/components/schemas/ConfidenceInterval' } ]
+          nullable: true
+          description: Present only in re-scoring with block bootstrap requested. Null with fewer than two supporting seeds.
+        control: { $ref: '#/components/schemas/RescoringControl' }
+        difference: { $ref: '#/components/schemas/RescoringDifference' }
+    RescoringControl:
+      type: object
+      additionalProperties: false
+      required: [ ratio, lower, upper, interval ]
+      description: Highest-total results on the same priced cases. Present only for ERA_PLACEMENT.
+      properties:
+        ratio: { type: number }
+        lower: { type: number, description: Lower bound of the 95% normal-approximation interval. }
+        upper: { type: number, description: Upper bound of the 95% normal-approximation interval. }
+        interval:
+          type: object
+          allOf: [ { $ref: '#/components/schemas/ConfidenceInterval' } ]
+          nullable: true
+          description: Null without block bootstrap or with fewer than two supporting seeds.
+    RescoringDifference:
+      type: object
+      additionalProperties: false
+      required: [ value, interval ]
+      description: Paired comparison on the same cases. Present only for ERA_PLACEMENT.
+      properties:
+        value: { type: number, description: Placement ratio minus control ratio. }
+        interval:
+          type: object
+          allOf: [ { $ref: '#/components/schemas/ConfidenceInterval' } ]
+          nullable: true
+          description: Paired percentile interval. Null without block bootstrap or with fewer than two supporting seeds.
     ScoringSensitivity:
       type: object
       additionalProperties: false
@@ -3499,6 +3611,12 @@ components:
         engine: { $ref: '#/components/schemas/ScoringEngine' }
         variantLabel: { type: string, minLength: 1 }
         tableId: { type: string, minLength: 1 }
+        seeds:
+          type: string
+          enum: [ ALL, EVEN, ODD ]
+          default: ALL
+          description: Seed selection by zero-based position in the run's ascending distinct seed list.
+        blockBootstrap: { $ref: '#/components/schemas/RescoringBlockBootstrap' }
         sweep:
           type: array
           minItems: 1
@@ -3513,6 +3631,13 @@ components:
             minLength: 1
             maxLength: 110
             pattern: '^(reasonPoints\..{1,64}|escalations\.[a-z][a-z0-9-]{0,31}\.(base|increment))$'
+    RescoringBlockBootstrap:
+      type: object
+      additionalProperties: false
+      required: [ seed ]
+      properties:
+        resamples: { type: integer, minimum: 1000, maximum: 100000, default: 20000 }
+        seed: { type: integer, format: int64, description: Fixed seed for resampling seed blocks. }
     RescoringPlayerCount:
       type: object
       additionalProperties: false
@@ -3529,6 +3654,18 @@ components:
           minimum: 1
           nullable: true
           description: Mean eras of the re-scored races over the judged cases; null when `judgedCases` is 0.
+        winnerChangedCases:
+          type: integer
+          minimum: 0
+          description: Judged cases whose placement winner set differs from the control. Present only for ERA_PLACEMENT.
+        sharedWinCases:
+          type: integer
+          minimum: 0
+          description: Judged cases with more than one placement winner. Present only for ERA_PLACEMENT.
+        fractionalWinCases:
+          type: integer
+          minimum: 0
+          description: Judged cases whose highest cumulative match points are fractional. Present only for ERA_PLACEMENT.
     Rescoring:
       type: object
       additionalProperties: false
