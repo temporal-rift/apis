@@ -91,8 +91,8 @@ class SimulationScoringModelTest {
     }
 
     @Test
-    void specVersionIs9_1_0() {
-        assertEquals("9.1.0", openApi.getInfo().getVersion());
+    void specVersionIs9_2_0() {
+        assertEquals("9.2.0", openApi.getInfo().getVersion());
     }
 
     @Test
@@ -255,6 +255,92 @@ class SimulationScoringModelTest {
                   "sweep": ["reasonPoints.CORRUPTED_OPPONENT_CARD",
                     "escalations.weaver-link.base", "escalations.activist-streak.increment"] }
                 """.formatted(ENGINE))));
+    }
+
+    @Test
+    void aPlacementRequestWithSeedSelectionAndBootstrapValidates() {
+        assertValid(validator.validateRequest(rescore("""
+                { "engine": {
+                    "maxEras": 5,
+                    "reasonPoints": [
+                      { "scoreReason": "ANNIHILATED_OUTCOME", "points": 3 },
+                      { "scoreReason": "CORRUPTED_OPPONENT_CARD", "points": 2 },
+                      { "scoreReason": "ANNIHILATION_WASTED", "points": -1 }
+                    ],
+                    "standings": { "format": "ERA_PLACEMENT", "awards": [2, 1] },
+                    "exclusiveGroups": [
+                      { "name": "eraser", "reasons": [
+                        "ANNIHILATED_OUTCOME", "CORRUPTED_OPPONENT_CARD", "ANNIHILATION_WASTED"
+                      ] }
+                    ],
+                    "minimumEraScore": 0
+                  }, "variantLabel": "baseline", "tableId": "mixed", "seeds": "ODD",
+                  "blockBootstrap": { "seed": 42 },
+                  "sweep": ["reasonPoints.CORRUPTED_OPPONENT_CARD"] }
+                """)));
+    }
+
+    @Test
+    void aBootstrapRequestRequiresASeedAndBoundsTheResampleCount() {
+        var body = """
+                { "engine": %s, "variantLabel": "baseline", "tableId": "mixed", "blockBootstrap": %s }
+                """;
+        for (var bootstrap : List.of("{ \"resamples\": 20000 }",
+                "{ \"seed\": 42, \"resamples\": 999 }", "{ \"seed\": 42, \"resamples\": 100001 }")) {
+            assertTrue(validator.validateRequest(rescore(body.formatted(ENGINE, bootstrap))).hasErrors(),
+                    bootstrap);
+        }
+    }
+
+    @Test
+    void placementCellsValidateWithBootstrapIntervalsAndWithNullIntervals() {
+        var body = """
+                { "complete": true,
+                  "cells": [ { "playerCount": 4, "faction": "ACTIVISTS",
+                    "ratio": 1.2, "lower": 1.0, "upper": 1.4, %s
+                    "control": { "ratio": 1.0, "lower": 0.8, "upper": 1.2, "interval": %s },
+                    "difference": { "value": 0.2, "interval": %s } } ],
+                  "playerCounts": [ { "playerCount": 4, "judgedCases": 90, "truncatedCases": 10,
+                    "meanEras": 5, "winnerChangedCases": 13, "sharedWinCases": 4, "fractionalWinCases": 8 } ] }
+                """;
+        var interval = """
+                { "level": 0.95, "lower": %s, "upper": %s, "method": "BLOCK_BOOTSTRAP" }
+                """;
+        var method = Request.Method.POST;
+        var path = "/api/v1/runs/{runId}/rescorings";
+        assertValid(validator.validateResponse(path, method, json(body.formatted(
+                "\"interval\": " + interval.formatted("1.0", "1.4") + ",", interval.formatted("0.8", "1.2"),
+                interval.formatted("-0.1", "0.4")))));
+        assertValid(validator.validateResponse(path, method, json(body.formatted(
+                "\"interval\": null,", "null", "null"))));
+        assertValid(validator.validateResponse(path, method, json(body.formatted("", "null", "null"))));
+    }
+
+    @Test
+    void rescoringDocumentsThePlacementExamplesAndFieldErrors() {
+        var description = openApi.getPaths()
+                .get("/api/v1/runs/{runId}/rescorings")
+                .getPost()
+                .getDescription();
+        for (var rule : List.of(
+                "5, 5, 5 award exactly 1, 1, 1",
+                "6, 3, 3, 0 award exactly 2, 0.5, 0.5, 0",
+                "one ANNIHILATED_OUTCOME and zero Corrupts",
+                "minimum of 0 raises a priced era score of -3 to 0",
+                "`ODD` selects 101, 103, through 119",
+                "identical resampled blocks",
+                "yields identical intervals",
+                "`engine.exclusiveGroups[i].reasons[j]`",
+                "`engine.standings.awards`",
+                "`blockBootstrap.seed`")) {
+            assertTrue(description.contains(rule), rule);
+        }
+        assertValid(validator.validateResponse("/api/v1/runs/{runId}/rescorings", Request.Method.POST,
+                problemJson(400, """
+                        { "type": "https://temporal-rift.example/problems/invalid-request",
+                          "title": "Invalid request", "status": 400, "code": "INVALID_REQUEST",
+                          "field": "engine.exclusiveGroups[1].reasons[0]" }
+                        """)));
     }
 
     @Test
