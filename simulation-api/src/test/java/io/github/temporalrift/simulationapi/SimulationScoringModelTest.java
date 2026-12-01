@@ -91,8 +91,8 @@ class SimulationScoringModelTest {
     }
 
     @Test
-    void specVersionIs9_2_0() {
-        assertEquals("9.2.0", openApi.getInfo().getVersion());
+    void specVersionIs9_2_1() {
+        assertEquals("9.2.1", openApi.getInfo().getVersion());
     }
 
     @Test

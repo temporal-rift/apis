@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Temporal Rift Simulation Workbench API
-  version: 9.2.0
+  version: 9.2.1
   description: >-
     Creates immutable experiment manifests whose seat tables assign one policy bundle to each seat,
     and provides durable run control, evidence inspection,
@@ -959,13 +959,21 @@ paths:
         number of judged games in which it was seated, multiplied by player count. Re-scoring uses
         fixed recorded actions.
 
-        `blockBootstrap` adds 95% percentile intervals over seed blocks alongside the normal
-        approximation bounds. Sample whole seed blocks with replacement, preserving all supporting
-        cases in each sampled block. Placement, control and difference use identical cases and
-        identical resampled blocks within each cell. Compute the difference within each resample
-        before taking percentiles. On unchanged cases, repeating the request with the same seed
-        yields identical intervals. A cell supported by fewer than two distinct seeds reports
-        null bootstrap intervals.
+        For re-scoring, each cell's `lower` and `upper` are 95% percentile bounds from 2,000
+        resamples of whole seed blocks with replacement, preserving all judged cases in each
+        sampled block. The resampling seed is derived from the run, variant, table and player count.
+        The placement result and its highest-total control use the same resampled blocks. When the
+        judged cases for a player count span fewer than two distinct seeds, both bounds equal their
+        respective ratio.
+
+        `blockBootstrap` adds a 95% percentile `interval` using the request's seed and resample count
+        (20,000 by default). These bounds can differ from `lower` and `upper` because they use a
+        separate set of resamples. Placement, control and difference use the same cases and
+        identical resampled blocks within each cell. Compute placement minus control within each resample
+        before taking percentiles. On unchanged cases, repeating the request with the same bootstrap
+        settings yields identical intervals. With `blockBootstrap`, all applicable interval fields
+        are null if the faction appears in judged cases from fewer than two distinct seeds. Without
+        `blockBootstrap`, the cell omits `interval`, and the control and difference intervals are null.
 
         A player count and faction with no judged case has no cell, and a player count with no judged
         case reports `judgedCases` 0 and a null `meanEras`; so a run whose cases are all truncated
@@ -3539,8 +3547,9 @@ components:
       required: [ playerCount, faction, ratio, lower, upper ]
       description: >-
         One faction at one player count. `ratio` is the faction's wins divided by the games in which it
-        was present, times the player count; `lower` and `upper` bound its 95% normal-approximation
-        interval.
+        was present, times the player count. `lower` and `upper` give the 95% normal-approximation
+        bounds for `evaluateScoringModel` and the fixed seed-block bootstrap bounds for
+        `rescoreRun`.
       properties:
         playerCount: { type: integer, minimum: 3, maximum: 5 }
         faction: { $ref: '#/components/schemas/Faction' }
@@ -3551,7 +3560,9 @@ components:
           type: object
           allOf: [ { $ref: '#/components/schemas/ConfidenceInterval' } ]
           nullable: true
-          description: Present only in re-scoring with block bootstrap requested. Null with fewer than two supporting seeds.
+          description: >-
+            Present only in re-scoring with `blockBootstrap` requested. Null if the faction appears
+            in judged cases from fewer than two distinct seeds.
         control: { $ref: '#/components/schemas/RescoringControl' }
         difference: { $ref: '#/components/schemas/RescoringDifference' }
     RescoringControl:
@@ -3561,13 +3572,15 @@ components:
       description: Highest-total results on the same priced cases. Present only for ERA_PLACEMENT.
       properties:
         ratio: { type: number }
-        lower: { type: number, description: Lower bound of the 95% normal-approximation interval. }
-        upper: { type: number, description: Upper bound of the 95% normal-approximation interval. }
+        lower: { type: number, description: Lower 95% percentile bound from the same fixed seed-block resamples as the cell. }
+        upper: { type: number, description: Upper 95% percentile bound from the same fixed seed-block resamples as the cell. }
         interval:
           type: object
           allOf: [ { $ref: '#/components/schemas/ConfidenceInterval' } ]
           nullable: true
-          description: Null without block bootstrap or with fewer than two supporting seeds.
+          description: >-
+            Percentile interval from the requested `blockBootstrap`. Null without it or if the
+            faction appears in judged cases from fewer than two distinct seeds.
     RescoringDifference:
       type: object
       additionalProperties: false
@@ -3579,7 +3592,10 @@ components:
           type: object
           allOf: [ { $ref: '#/components/schemas/ConfidenceInterval' } ]
           nullable: true
-          description: Paired percentile interval. Null without block bootstrap or with fewer than two supporting seeds.
+          description: >-
+            Percentile interval of placement minus control computed within each requested resample.
+            Null without `blockBootstrap` or if the faction appears in judged cases from fewer
+            than two distinct seeds.
     ScoringSensitivity:
       type: object
       additionalProperties: false
