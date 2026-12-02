@@ -20,12 +20,6 @@
             <version>5.11.4</version>
             <scope>test</scope>
         </dependency>
-        <dependency>
-            <groupId>com.atlassian.oai</groupId>
-            <artifactId>swagger-request-validator-core</artifactId>
-            <version>3.0.0</version>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <name>Temporal Rift Simulation API</name>
