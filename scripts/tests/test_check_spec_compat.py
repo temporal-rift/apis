@@ -293,6 +293,11 @@ class SchemaDiffTests(unittest.TestCase):
         wrapped = {"type": "string", "enum": ["A", "B"]}
         self.assertEqual(self.compare(wrapped, {"allOf": [wrapped]}), gate.NONE)
 
+    def test_single_branch_allof_wrapper_with_its_own_description_is_equivalent(self):
+        wrapped = {"type": "object", "description": "The shared type.", "properties": {"a": prop("string")}}
+        base = dict(wrapped, description="The field.")
+        self.assertEqual(self.compare(base, {"allOf": [wrapped], "description": "The field."}), gate.NONE)
+
     def test_single_branch_allof_wrapper_records_sibling_nullable(self):
         wrapped = {"type": "string", "enum": ["A", "B"]}
         self.assertEqual(

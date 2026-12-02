@@ -104,7 +104,8 @@ components:
         faction:
           $ref: '#/components/schemas/Faction'
         matchPoints:
-          $ref: '#/components/schemas/MatchPoints'
+          allOf:
+            - $ref: '#/components/schemas/MatchPoints'
           description: >-
             The player's cumulative era-placement match points, public to every participant. Present only under
             ERA_PLACEMENT; absent under TOTAL.
@@ -177,10 +178,12 @@ components:
           type: integer
           description: The points the player scored in this era.
         eraAward:
-          $ref: '#/components/schemas/MatchPoints'
+          allOf:
+            - $ref: '#/components/schemas/MatchPoints'
           description: The match points this era awarded the player; tied players share their places' awards.
         matchPoints:
-          $ref: '#/components/schemas/MatchPoints'
+          allOf:
+            - $ref: '#/components/schemas/MatchPoints'
           description: The player's cumulative sum of era awards, this era included.
 
     ScoresHistoryResponse:

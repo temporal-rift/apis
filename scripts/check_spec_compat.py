@@ -521,7 +521,8 @@ def flatten_single_all_of(node, other):
     for key, value in node.items():
         if key == "allOf":
             continue
-        if key in merged and merged[key] != value:
+        # An annotation beside the wrapper overrides the branch's own; any other conflict keeps the wrapper.
+        if key in merged and merged[key] != value and key not in IGNORED_KEYS:
             return node
         merged[key] = value
     return merged

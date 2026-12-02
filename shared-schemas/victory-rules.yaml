@@ -1,9 +1,11 @@
 VictoryRules:
   type: object
   description: >-
-    How the game is won, fixed for the life of the game from its effective rules. Under TOTAL the highest total
-    score wins. Under ERA_PLACEMENT every era awards match points by placement, and the highest cumulative match
-    points after the final era win; ties share the win.
+    How the game is won, fixed for the life of the game from its effective rules. Under TOTAL each ending names its
+    winners by its own rule (normal victory, Timeline Collapse, Timeline Stabilization), as before this field existed.
+    Under ERA_PLACEMENT every era awards match points by placement, and the highest cumulative match points select
+    the winners; ties share the win. Abandonment, last-player-standing and abnormal endings follow the same rules
+    under both formats.
   properties:
     standingsFormat:
       type: string
@@ -13,8 +15,11 @@ VictoryRules:
       minItems: 1
       maxItems: 4
       description: >-
-        Match points awarded to the first, second and later places of an era, non-increasing. Present only under
-        ERA_PLACEMENT.
+        Match points awarded to the first, second and later places of an era, non-increasing. Only eligible seats
+        place: a seat that has not abandoned and scored above 0 in the era. They are ranked by era score, and a
+        place past the end of this list awards 0. Seats tied on era score share the places they occupy, each
+        receiving the mean of those places' awards: under [2, 1], two seats tied for second receive 1/2 each.
+        Present only under ERA_PLACEMENT.
       items: { type: integer, minimum: 0 }
     normalVictory:
       type: boolean
