@@ -123,6 +123,61 @@ class SpecIntegrityTests(unittest.TestCase):
         self.assertEqual(len(self.errors({"info": {}})), 1)
 
 
+class SharedReferenceTests(unittest.TestCase):
+    EVENT = "m-event/src/main/resources/asyncapi/asyncapi.yml"
+    API = "m-api/src/main/resources/openapi/v1/m.yml"
+
+    def referenced(self, docs, specs):
+        return gate.referenced_shared_files(specs, FakeLoader(docs))
+
+    def test_event_and_api_refs_map_to_the_source_tree(self):
+        docs = {
+            self.EVENT: {"components": {"schemas": {"F": {"$ref": "./shared/enums.yaml#/Faction"}}}},
+            self.API: {"components": {"schemas": {"M": {"$ref": "../shared/match-points.yaml#/MatchPoints"}}}},
+        }
+        self.assertEqual(self.referenced(docs, [self.EVENT]), {"shared-schemas/enums.yaml"})
+        self.assertEqual(self.referenced(docs, [self.API]), {"shared-schemas/match-points.yaml"})
+
+    def test_a_shared_file_referenced_through_another_counts(self):
+        docs = {
+            self.API: {"components": {"schemas": {"V": {"$ref": "../shared/victory.yaml#/Victory"}}}},
+            "shared-schemas/victory.yaml": {"Victory": {"properties": {"p": {"$ref": "./points.yaml#/Points"}}}},
+            "shared-schemas/points.yaml": {"Points": {"type": "integer"}},
+        }
+        self.assertEqual(self.referenced(docs, [self.API]),
+                         {"shared-schemas/victory.yaml", "shared-schemas/points.yaml"})
+
+    def test_a_spec_without_shared_refs_references_nothing(self):
+        docs = {self.API: {"components": {"schemas": {"A": {"type": "string"},
+                                                      "B": {"$ref": "#/components/schemas/A"}}}}}
+        self.assertEqual(self.referenced(docs, [self.API]), set())
+
+    def test_a_missing_spec_references_nothing(self):
+        self.assertEqual(self.referenced({}, [self.API]), set())
+
+    def test_a_ref_with_dot_segments_maps_to_the_normalized_file(self):
+        docs = {self.EVENT: {"components": {"schemas": {"F": {"$ref": "./shared/./enums.yaml#/Faction"}}}}}
+        self.assertEqual(self.referenced(docs, [self.EVENT]), {"shared-schemas/enums.yaml"})
+
+    def test_a_ref_leaving_the_shared_folder_is_not_a_shared_file(self):
+        docs = {self.EVENT: {"components": {"schemas": {"F": {"$ref": "./shared/../other.yaml#/X"}}}}}
+        self.assertEqual(self.referenced(docs, [self.EVENT]), set())
+
+
+class ModuleSpecPathTests(unittest.TestCase):
+    def test_only_the_module_specs_are_kept(self):
+        listed = [
+            "m-event/src/main/resources/asyncapi/asyncapi.yml",
+            "m-api/src/main/resources/openapi/v1/m.yml",
+            "m-api/src/main/resources/openapi/v1/examples/x.yml",
+            "m-api/src/main/resources/application.yml",
+            "m-api-extra/src/main/resources/openapi/v1/m.yml",
+        ]
+        self.assertEqual(gate.module_spec_paths("m-api", listed), ["m-api/src/main/resources/openapi/v1/m.yml"])
+        self.assertEqual(gate.module_spec_paths("m-event", listed),
+                         ["m-event/src/main/resources/asyncapi/asyncapi.yml"])
+
+
 class SchemaDiffTests(unittest.TestCase):
     def compare(self, base, head):
         return gate.compare_schemas(base, head, "test", gate.NONE, [])
@@ -237,6 +292,11 @@ class SchemaDiffTests(unittest.TestCase):
     def test_single_branch_allof_wrapper_is_equivalent(self):
         wrapped = {"type": "string", "enum": ["A", "B"]}
         self.assertEqual(self.compare(wrapped, {"allOf": [wrapped]}), gate.NONE)
+
+    def test_single_branch_allof_wrapper_with_its_own_description_is_equivalent(self):
+        wrapped = {"type": "object", "description": "The shared type.", "properties": {"a": prop("string")}}
+        base = dict(wrapped, description="The field.")
+        self.assertEqual(self.compare(base, {"allOf": [wrapped], "description": "The field."}), gate.NONE)
 
     def test_single_branch_allof_wrapper_records_sibling_nullable(self):
         wrapped = {"type": "string", "enum": ["A", "B"]}

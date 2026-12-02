@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Scoring API
   description: Score querying endpoints
-  version: 2.0.1
+  version: 2.1.0
 
 servers:
   - url: /
@@ -103,6 +103,12 @@ components:
           type: integer
         faction:
           $ref: '#/components/schemas/Faction'
+        matchPoints:
+          allOf:
+            - $ref: '#/components/schemas/MatchPoints'
+          description: >-
+            The player's cumulative era-placement match points, public to every participant. Present only under
+            ERA_PLACEMENT; absent under TOTAL.
 
     ScoresResponse:
       type: object
@@ -133,6 +139,12 @@ components:
             Entitled explanation for this score change. Omitted for an opponent before final faction
             reveal when the detail could identify that opponent's faction; permitted detailed reasons
             may be present after final faction reveal.
+        suppressedBy:
+          type: string
+          description: >-
+            Present only on a delta whose pointsDelta is 0 because an exclusive credit group credited another reason
+            in the same seat-era. Names the reason credited instead; a repeat of the credited reason names itself.
+            Follows the same entitlement as reason: omitted whenever reason is omitted.
 
     EraHistory:
       type: object
@@ -144,6 +156,35 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ScoreDelta'
+        standings:
+          type: array
+          description: >-
+            The era's placement standings, public to every participant: one entry per player the game started with,
+            in seat order. Present only under ERA_PLACEMENT; absent under TOTAL.
+          items:
+            $ref: '#/components/schemas/EraStanding'
+
+    MatchPoints:
+      $ref: '../shared/match-points.yaml#/MatchPoints'
+
+    EraStanding:
+      type: object
+      required: [ playerId, eraScore, eraAward, matchPoints ]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        eraScore:
+          type: integer
+          description: The points the player scored in this era.
+        eraAward:
+          allOf:
+            - $ref: '#/components/schemas/MatchPoints'
+          description: The match points this era awarded the player; tied players share their places' awards.
+        matchPoints:
+          allOf:
+            - $ref: '#/components/schemas/MatchPoints'
+          description: The player's cumulative sum of era awards, this era included.
 
     ScoresHistoryResponse:
       type: object

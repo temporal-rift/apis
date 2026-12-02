@@ -22,6 +22,7 @@ Exit status is 0 when every module satisfies its required bump, 1 otherwise.
 """
 
 import argparse
+import posixpath
 import re
 import subprocess
 import sys
@@ -162,26 +163,34 @@ def discover_modules():
     return sorted(modules)
 
 
+SPEC_PATTERNS = (
+    "src/main/resources/asyncapi/*.yml",
+    "src/main/resources/openapi/*/*.yml",
+    "src/main/resources/openapi/*.yml",
+)
+
+
 def spec_files_for_module(module):
-    """Return repo-relative spec paths owned by a module."""
+    """Return repo-relative spec paths owned by a module in the working tree."""
     owned = []
-    for pattern in (
-        "src/main/resources/asyncapi/asyncapi.yml",
-        "src/main/resources/asyncapi/*.yml",
-        "src/main/resources/openapi/*/*.yml",
-        "src/main/resources/openapi/*.yml",
-    ):
+    for pattern in SPEC_PATTERNS:
         for path in (REPO_ROOT / module).glob(pattern):
             owned.append(path.relative_to(REPO_ROOT).as_posix())
     return sorted(set(owned))
 
 
-def module_bundles_shared(module):
-    pom = REPO_ROOT / module / "pom.xml"
-    try:
-        return "shared-schemas" in pom.read_text(encoding="utf-8")
-    except OSError:
-        return False
+def module_spec_paths(module, repo_paths):
+    """The repo-relative paths that are specs of the module, by the same patterns as the working tree."""
+    patterns = [re.compile(re.escape(f"{module}/{pattern}").replace(r"\*", "[^/]*") + "$") for pattern in SPEC_PATTERNS]
+    return sorted({path for path in repo_paths if any(pattern.match(path) for pattern in patterns)})
+
+
+def spec_files_at_revision(module, revision):
+    """Return repo-relative spec paths owned by a module at a git revision."""
+    listing = run_git("ls-tree", "-r", "--name-only", revision, "--", f"{module}/src/main/resources")
+    if listing.returncode != 0:
+        return []
+    return module_spec_paths(module, listing.stdout.splitlines())
 
 
 def shared_schema_files():
@@ -268,6 +277,33 @@ def collect_refs(node):
     if isinstance(node, list):
         return [ref for item in node for ref in collect_refs(item)]
     return []
+
+
+def shared_file_path(ref, from_path):
+    """The shared-schemas source file a `$ref` points into, or None when it points elsewhere."""
+    file_part = ref.split("#", 1)[0]
+    if not file_part:
+        return None
+    if from_path.startswith("shared-schemas/"):
+        candidate = posixpath.normpath(posixpath.join(posixpath.dirname(from_path), file_part))
+        return candidate if candidate.startswith("shared-schemas/") else None
+    if "shared/" not in file_part:
+        return None
+    candidate = posixpath.normpath("shared-schemas/" + file_part.split("shared/", 1)[1])
+    return candidate if candidate.startswith("shared-schemas/") else None
+
+
+def referenced_shared_files(spec_paths, loader):
+    """Every shared-schemas file the specs reference, directly or through another shared file."""
+    found, pending = set(), list(spec_paths)
+    while pending:
+        path = pending.pop()
+        for ref in collect_refs(loader.load(path)):
+            shared = shared_file_path(ref, path)
+            if shared is not None and shared not in found:
+                found.add(shared)
+                pending.append(shared)
+    return found
 
 
 def spec_integrity_errors(spec_path, loader):
@@ -485,7 +521,8 @@ def flatten_single_all_of(node, other):
     for key, value in node.items():
         if key == "allOf":
             continue
-        if key in merged and merged[key] != value:
+        # An annotation beside the wrapper overrides the branch's own; any other conflict keeps the wrapper.
+        if key in merged and merged[key] != value and key not in IGNORED_KEYS:
             return node
         merged[key] = value
     return merged
@@ -980,7 +1017,7 @@ def required_bump(severity):
     return None
 
 
-def evaluate_module(module, base_commit, base_loader, head_loader, touched, shared_severity, shared_findings):
+def evaluate_module(module, base_commit, base_loader, head_loader, touched, shared_changes):
     """Evaluate one module; return a result dict."""
     pom_path = f"{module}/pom.xml"
     base_pom = file_at_revision(pom_path, base_commit)
@@ -1015,7 +1052,9 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
         if broken:
             return fail("; ".join(broken))
 
-    base_texts = {path: file_at_revision(path, base_commit) for path in owned}
+    # Base specs are listed at the base revision, so a spec deleted at the head still counts.
+    base_owned = spec_files_at_revision(module, base_commit)
+    base_texts = {path: file_at_revision(path, base_commit) for path in base_owned}
     try:
         base_version = spec_version.agreed_version({k: v for k, v in base_texts.items() if v is not None})
     except ValueError:
@@ -1023,7 +1062,7 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
     bump = bump_type(parse_version(base_version), parse_version(head_version))
 
     severity, findings = NONE, []
-    for spec_path in owned:
+    for spec_path in sorted(set(owned) | set(base_owned)):
         in_base = file_at_revision(spec_path, base_commit) is not None
         in_head = (REPO_ROOT / spec_path).is_file()
         if not in_base and not in_head:
@@ -1039,7 +1078,10 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
             severity = file_sev
         findings.extend(file_findings)
 
-    if module_bundles_shared(module) and shared_severity > NONE:
+    # A shared-schemas change counts only for a module whose specs reference that file, at either revision.
+    referenced = referenced_shared_files(owned, head_loader) | referenced_shared_files(base_owned, base_loader)
+    for shared_path in sorted(referenced & shared_changes.keys()):
+        shared_severity, shared_findings = shared_changes[shared_path]
         if shared_severity > severity:
             severity = shared_severity
         findings.extend(shared_findings)
@@ -1095,13 +1137,12 @@ def main(argv=None):
 
     touched = set(changed_files(base_commit))
     shared_files = [f for f in touched if f.startswith("shared-schemas/")]
-    shared_severity, shared_findings = NONE, []
+    shared_changes = {}
     for shared_path in shared_files:
         sev, items = classify_shared_pair(shared_path, base_loader.load(shared_path),
                                           head_loader.load(shared_path))
-        if sev > shared_severity:
-            shared_severity = sev
-        shared_findings.extend(items)
+        if sev > NONE:
+            shared_changes[shared_path] = (sev, items)
 
     modules = discover_modules()
     if args.modules:
@@ -1111,7 +1152,7 @@ def main(argv=None):
     results = []
     for module in modules:
         result = evaluate_module(module, base_commit, base_loader, head_loader,
-                                 touched, shared_severity, shared_findings)
+                                 touched, shared_changes)
         if result is not None:
             results.append(result)
 

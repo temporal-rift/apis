@@ -1,0 +1,10 @@
+MatchPoints:
+  type: object
+  description: >-
+    An exact, non-negative number of era-placement match points, written as a fraction in lowest terms. The
+    denominator divides 60, because at most five seats share integer awards. Equal values have equal fields, so a
+    tie is exact. Compare two values by cross-multiplication and never round them.
+  properties:
+    numerator: { type: integer, minimum: 0 }
+    denominator: { type: integer, minimum: 1, maximum: 60 }
+  required: [ numerator, denominator ]

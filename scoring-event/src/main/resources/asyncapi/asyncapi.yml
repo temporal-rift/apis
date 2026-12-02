@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Scoring events
-  version: 3.4.0
+  version: 3.5.0
   description: Scoring module domain events published to game.events
 
 servers:
@@ -15,12 +15,18 @@ channels:
     messages:
       scoresUpdated:
         $ref: '#/components/messages/ScoresUpdated'
+      eraStandingsUpdated:
+        $ref: '#/components/messages/EraStandingsUpdated'
 
 operations:
   publishScoresUpdated:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
     messages: [ { $ref: '#/channels/gameEvents/messages/scoresUpdated' } ]
+  publishEraStandingsUpdated:
+    action: send
+    channel: { $ref: '#/channels/gameEvents' }
+    messages: [ { $ref: '#/channels/gameEvents/messages/eraStandingsUpdated' } ]
 
 components:
   messages:
@@ -30,6 +36,17 @@ components:
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/ScoresUpdatedPayload' }
 
+    EraStandingsUpdated:
+      name: EraStandingsUpdated
+      title: Era standings updated
+      description: >-
+        One era's placement standings. Published only when the game's standings format is ERA_PLACEMENT, exactly once
+        per era. It follows that era's ScoresUpdated and precedes any ending fact of that era. It holds one entry per
+        seat the game started with, in seat order. A seat that has abandoned, or whose era score is 0 or below, is not
+        eligible and has a zero eraAward.
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/EraStandingsUpdatedPayload' }
+
   schemas:
     EventEnvelopeHeaders:
       $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'
@@ -37,13 +54,26 @@ components:
     Faction:
       $ref: './shared/enums.yaml#/Faction'
 
+    MatchPoints:
+      $ref: './shared/match-points.yaml#/MatchPoints'
+
     ScoreUpdate:
       type: object
       properties:
         playerId: { type: string, format: uuid }
         faction: { $ref: '#/components/schemas/Faction' }
         pointsDelta: { type: integer }
-        reason: { type: string }
+        reason:
+          type: string
+          description: >-
+            Why the points were credited. Among the reasons, four pay a voided bet, each at most once per seat-era:
+            DECLARED_OUTCOME_VOIDED for an Activist declaration, SECRET_OUTCOME_VOIDED for a Revisionist Rewrite,
+            WRITTEN_OUTCOME_VOIDED for a Prophet writing and CHAIN_LINK_VOIDED for a Weaver's pending link.
+        suppressedBy:
+          type: string
+          description: >-
+            Present only on an entry whose pointsDelta is 0 because an exclusive credit group credited another reason
+            in the same seat-era. Names the reason credited instead; a repeat of the credited reason names itself.
         newTotal: { type: integer }
       required: [ playerId, faction, pointsDelta, reason, newTotal ]
 
@@ -56,3 +86,32 @@ components:
           type: array
           items: { $ref: '#/components/schemas/ScoreUpdate' }
       required: [ gameId, eraNumber, updates ]
+
+    EraStanding:
+      type: object
+      properties:
+        playerId: { type: string, format: uuid }
+        eraScore:
+          type: integer
+          description: The points the seat scored in this era.
+        eligible:
+          type: boolean
+          description: False when the seat has abandoned or its era score is 0 or below.
+        eraAward:
+          $ref: '#/components/schemas/MatchPoints'
+          description: The match points this era awarded the seat; tied seats share their places' awards.
+        matchPoints:
+          $ref: '#/components/schemas/MatchPoints'
+          description: The seat's cumulative sum of era awards, this era included.
+      required: [ playerId, eraScore, eligible, eraAward, matchPoints ]
+
+    EraStandingsUpdatedPayload:
+      type: object
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        standings:
+          type: array
+          description: One entry per seat the game started with, in seat order.
+          items: { $ref: '#/components/schemas/EraStanding' }
+      required: [ gameId, eraNumber, standings ]

@@ -12,9 +12,12 @@ depend on a module generate their own producer/consumer code from that bundled s
 ```text
 apis/
 ├── pom.xml              ← parent: shared build config (source/javadoc jars, central-publish profile)
-├── shared-schemas/       ← EventEnvelopeHeaders + shared enums, source of truth, not its own module
+├── shared-schemas/       ← schemas shared across modules, source of truth, not its own module
+│   ├── effective-rules.yaml
 │   ├── envelope-headers.yaml
-│   └── enums.yaml
+│   ├── enums.yaml
+│   ├── match-points.yaml
+│   └── victory-rules.yaml
 ├── session-event/       ← AsyncAPI contract for session events
 │   ├── pom.xml           (own artifactId; version comes from the spec — published independently)
 │   └── src/main/resources/asyncapi/asyncapi.yml
@@ -62,7 +65,7 @@ Choose the increment based on the compatibility of the change with consumers of 
 
 A module's version is written once, in the `info.version` of its spec. The module's `pom.xml` declares
 `<version>${revision}</version>` and never a number: every build passes the spec's version as `-Drevision`, read by `scripts/spec_version.py <module>`, for example
-`mvn -pl simulation-api test -Drevision=$(python3 scripts/spec_version.py simulation-api)`. A module with
+`mvn -pl simulation-api package -Drevision=$(python3 scripts/spec_version.py simulation-api)`. A module with
 several specs, such as two OpenAPI path versions, keeps them all on the same version. To release, bump
 `info.version` in the spec; there is no second place to edit.
 
@@ -88,8 +91,9 @@ module's spec `info.version`. It also fails a module whose `pom.xml` writes a ve
 
 Notes:
 
-- Changes to `shared-schemas/` count as spec changes for every module that packages them (all `*-event`
-  modules and any `*-api` module whose `pom.xml` bundles `../shared-schemas`).
+- A change to a `shared-schemas/` file counts as a spec change for every module whose specs reference that
+  file, directly or through another shared file, at the base or the head. A module that packages the shared
+  schemas without referencing the changed file needs no bump.
 - Anything the classifier cannot prove compatible (unresolvable reference, unknown constraint change) fails
   closed as breaking — bump major or restructure the edit.
 - To run the same check locally before pushing: `pip install pyyaml`, then
@@ -105,8 +109,9 @@ Notes:
    as separate schemas — `headers` carries envelope metadata (`eventId`, `aggregateId`, `aggregateType`,
    `gameId`, `occurredAt`, `version`), `payload` carries the event's own fields. This maps directly onto how
    consuming services' outbox envelope already works.
-3. For `EventEnvelopeHeaders` and any of the shared enums (`Faction`, `CardType`, `SpecialAction`,
-   `ParadoxType`, `ProbabilityBand`), don't inline the definition — reference the shared source instead:
+3. For `EventEnvelopeHeaders`, `MatchPoints`, `VictoryRules` and any of the shared enums (`Faction`,
+   `CardType`, `SpecialAction`, `ParadoxType`, `ProbabilityBand`), don't inline the definition — reference
+   the shared source instead:
    ```yaml
    EventEnvelopeHeaders:
      $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'

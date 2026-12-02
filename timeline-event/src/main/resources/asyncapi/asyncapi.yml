@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.7.1
+  version: 7.8.0
   description: Timeline service domain events published to timeline.events
 
 servers:
@@ -59,6 +59,8 @@ channels:
         $ref: '#/components/messages/CorruptInversionConfirmed'
       annihilationResolved:
         $ref: '#/components/messages/AnnihilationResolved'
+      mimicCopyResolved:
+        $ref: '#/components/messages/MimicCopyResolved'
       resolutionFailed:
         $ref: '#/components/messages/ResolutionFailed'
 
@@ -155,6 +157,10 @@ operations:
     action: send
     channel: { $ref: '#/channels/timelineEvents' }
     messages: [ { $ref: '#/channels/timelineEvents/messages/annihilationResolved' } ]
+  publishMimicCopyResolved:
+    action: send
+    channel: { $ref: '#/channels/timelineEvents' }
+    messages: [ { $ref: '#/channels/timelineEvents/messages/mimicCopyResolved' } ]
   publishResolutionFailed:
     action: send
     channel: { $ref: '#/channels/timelineEvents' }
@@ -248,7 +254,9 @@ components:
         if its event resolves to a different outcome (including after a cleared CHAIN_CONFLICT, since an
         annihilated outcome cannot win), if its event Stalls or cascades, or, where the absorbing Tapestry rule
         is configured, at once when armed Tapestry absorbs an Annihilate against it (ChainProtectionConsumed
-        first). An unresolved CHAIN_CONFLICT breaks the chain instead (ChainBroken), unless Tapestry protection
+        first), or, while Chain Conflict detection is off, at once when its named outcome is annihilated. Where
+        the blocking Tapestry rule is configured, armed Tapestry blocks the Annihilate and the link stays pending.
+        An unresolved CHAIN_CONFLICT breaks the chain instead (ChainBroken), unless Tapestry protection
         was consumed against that link this era, in which case the link only clears. Game end also expires an
         unconfirmed link. A carried event may be
         Threaded again in a later era as a new prediction while the game remains active.
@@ -326,11 +334,14 @@ components:
       title: Chain protection consumed
       description: >-
         Private confirmation that an armed TAPESTRY protection was consumed by an Annihilate against the chain's
-        pending link. The protection is no longer armed, and the chain will not break over that link. By default
-        the link stays pending and the era's paradox check raises CHAIN_CONFLICT for it; if that paradox cascades
-        the link only clears (ChainLinkInvalidated) and no ChainBroken follows. Where the absorbing Tapestry rule
-        is configured, no CHAIN_CONFLICT is raised and the link clears without penalty at once. Either way the
-        annihilated outcome cannot win. The playerId payload field identifies the viewer who receives this
+        pending link. The protection is no longer armed, and the chain will not break over that link. What
+        follows depends on the configured protection mode. CONFLICT_STANDS (the default): the erasure stands, the
+        link stays pending and the era's paradox check raises CHAIN_CONFLICT for it; if that paradox cascades the
+        link only clears (ChainLinkInvalidated) and no ChainBroken follows. ABSORBS: the erasure stands, no
+        CHAIN_CONFLICT is raised and the link clears without penalty at once (ChainLinkInvalidated with
+        ANNIHILATE_ABSORBED). Under both, the annihilated outcome cannot win. BLOCKS_ERASURE: the Annihilate had no
+        effect, the outcome stays eligible and the link stays pending (AnnihilationResolved with
+        blockedByChainProtection true). The playerId payload field identifies the viewer who receives this
         message; the message is never broadcast.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/ChainProtectionConsumedPayload' }
@@ -372,6 +383,16 @@ components:
         scoring module consumes it to credit ANNIHILATED_OUTCOME only when erased and wasLeading are both true.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/AnnihilationResolvedPayload' }
+    MimicCopyResolved:
+      name: MimicCopyResolved
+      title: Mimic copy resolved
+      description: >-
+        Reports, at the close of its round, what one non-cancelled MIMIC copied. Published once per such Mimic,
+        before that era's EraResolutionCompleted. A service-to-service resolution fact: it assigns no points and is
+        not delivered to players. It carries no identity and no card of the copied player. game-service's scoring
+        module consumes it to credit a Mimic only when its copy took effect.
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/MimicCopyResolvedPayload' }
     ResolutionFailed:
       name: ResolutionFailed
       title: Resolution failed
@@ -753,6 +774,7 @@ components:
             - CHAIN_CONFLICT_CLEARED
             - ANNIHILATE_ABSORBED
             - GAME_ENDED
+            - OUTCOME_ANNIHILATED
           description: >-
             Why the pending link cleared. RESOLVED_DIFFERENTLY: its event resolved with a winning outcome other than
             the linked one, and the linked outcome was not annihilated. NO_WINNER: its event stalled or cascaded, or
@@ -760,7 +782,9 @@ components:
             outcome was annihilated and the Chain Conflict on the link was cleared, so its event resolved with another
             winner, or the conflict cascaded after Tapestry protection was consumed against the link.
             ANNIHILATE_ABSORBED: armed Tapestry absorbed an Annihilate against the link (absorbing rule configured).
-            GAME_ENDED: the game ended with the link pending. Optional so earlier producers and consumers stay
+            GAME_ENDED: the game ended with the link pending. OUTCOME_ANNIHILATED: the linked outcome was annihilated
+            while Chain Conflict detection is off, so the link cleared at once; no chain penalty applies and it is
+            not a missed link. Optional so earlier producers and consumers stay
             compatible: a producer at this version always sets it, and a consumer treats an absent cause as no miss.
       required:
         [ gameId, eraNumber, chainId, playerId, invalidatedEventId, invalidatedOutcomeId, chainLength ]
@@ -867,14 +891,39 @@ components:
           description: >-
             True when the target was still eligible (not annihilated) before this round's Annihilates applied, so
             this Annihilate removed it from the draw. False when an earlier round or a carried-forward Cascade had
-            already annihilated it.
+            already annihilated it, or when chain protection blocked this Annihilate (blockedByChainProtection).
         wasLeading:
           type: boolean
           description: >-
             True when, before this round's Annihilates applied, the target's probability equalled the highest
             probability among the event's eligible outcomes. A tie for highest counts.
+        blockedByChainProtection:
+          type: boolean
+          description: >-
+            True when Tapestry protection on a pending link blocked this Annihilate: erased is false and the outcome
+            stays eligible. An absent field means false.
       required:
         [ gameId, eraNumber, roundNumber, annihilatingPlayerId, targetEventId, targetOutcomeId, erased, wasLeading ]
+
+    MimicCopyResolvedPayload:
+      type: object
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer }
+        roundNumber: { type: integer }
+        mimickingPlayerId: { type: string, format: uuid }
+        targetEventId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+        copied:
+          type: boolean
+          description: True when another player's inward transfer to the named outcome was found to copy in that round.
+        tookEffect:
+          type: boolean
+          description: >-
+            True when the copy moved the named outcome's weight. A copy blocked by a Seal is false, and so is every
+            Mimic whose copied is false.
+      required:
+        [ gameId, eraNumber, roundNumber, mimickingPlayerId, targetEventId, targetOutcomeId, copied, tookEffect ]
 
     ResolutionFailedPayload:
       type: object
