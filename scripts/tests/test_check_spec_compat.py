@@ -155,6 +155,28 @@ class SharedReferenceTests(unittest.TestCase):
     def test_a_missing_spec_references_nothing(self):
         self.assertEqual(self.referenced({}, [self.API]), set())
 
+    def test_a_ref_with_dot_segments_maps_to_the_normalized_file(self):
+        docs = {self.EVENT: {"components": {"schemas": {"F": {"$ref": "./shared/./enums.yaml#/Faction"}}}}}
+        self.assertEqual(self.referenced(docs, [self.EVENT]), {"shared-schemas/enums.yaml"})
+
+    def test_a_ref_leaving_the_shared_folder_is_not_a_shared_file(self):
+        docs = {self.EVENT: {"components": {"schemas": {"F": {"$ref": "./shared/../other.yaml#/X"}}}}}
+        self.assertEqual(self.referenced(docs, [self.EVENT]), set())
+
+
+class ModuleSpecPathTests(unittest.TestCase):
+    def test_only_the_module_specs_are_kept(self):
+        listed = [
+            "m-event/src/main/resources/asyncapi/asyncapi.yml",
+            "m-api/src/main/resources/openapi/v1/m.yml",
+            "m-api/src/main/resources/openapi/v1/examples/x.yml",
+            "m-api/src/main/resources/application.yml",
+            "m-api-extra/src/main/resources/openapi/v1/m.yml",
+        ]
+        self.assertEqual(gate.module_spec_paths("m-api", listed), ["m-api/src/main/resources/openapi/v1/m.yml"])
+        self.assertEqual(gate.module_spec_paths("m-event", listed),
+                         ["m-event/src/main/resources/asyncapi/asyncapi.yml"])
+
 
 class SchemaDiffTests(unittest.TestCase):
     def compare(self, base, head):

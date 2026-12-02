@@ -163,18 +163,34 @@ def discover_modules():
     return sorted(modules)
 
 
+SPEC_PATTERNS = (
+    "src/main/resources/asyncapi/*.yml",
+    "src/main/resources/openapi/*/*.yml",
+    "src/main/resources/openapi/*.yml",
+)
+
+
 def spec_files_for_module(module):
-    """Return repo-relative spec paths owned by a module."""
+    """Return repo-relative spec paths owned by a module in the working tree."""
     owned = []
-    for pattern in (
-        "src/main/resources/asyncapi/asyncapi.yml",
-        "src/main/resources/asyncapi/*.yml",
-        "src/main/resources/openapi/*/*.yml",
-        "src/main/resources/openapi/*.yml",
-    ):
+    for pattern in SPEC_PATTERNS:
         for path in (REPO_ROOT / module).glob(pattern):
             owned.append(path.relative_to(REPO_ROOT).as_posix())
     return sorted(set(owned))
+
+
+def module_spec_paths(module, repo_paths):
+    """The repo-relative paths that are specs of the module, by the same patterns as the working tree."""
+    patterns = [re.compile(re.escape(f"{module}/{pattern}").replace(r"\*", "[^/]*") + "$") for pattern in SPEC_PATTERNS]
+    return sorted({path for path in repo_paths if any(pattern.match(path) for pattern in patterns)})
+
+
+def spec_files_at_revision(module, revision):
+    """Return repo-relative spec paths owned by a module at a git revision."""
+    listing = run_git("ls-tree", "-r", "--name-only", revision, "--", f"{module}/src/main/resources")
+    if listing.returncode != 0:
+        return []
+    return module_spec_paths(module, listing.stdout.splitlines())
 
 
 def shared_schema_files():
@@ -273,7 +289,8 @@ def shared_file_path(ref, from_path):
         return candidate if candidate.startswith("shared-schemas/") else None
     if "shared/" not in file_part:
         return None
-    return "shared-schemas/" + file_part.split("shared/", 1)[1]
+    candidate = posixpath.normpath("shared-schemas/" + file_part.split("shared/", 1)[1])
+    return candidate if candidate.startswith("shared-schemas/") else None
 
 
 def referenced_shared_files(spec_paths, loader):
@@ -1034,7 +1051,9 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
         if broken:
             return fail("; ".join(broken))
 
-    base_texts = {path: file_at_revision(path, base_commit) for path in owned}
+    # Base specs are listed at the base revision, so a spec deleted at the head still counts.
+    base_owned = spec_files_at_revision(module, base_commit)
+    base_texts = {path: file_at_revision(path, base_commit) for path in base_owned}
     try:
         base_version = spec_version.agreed_version({k: v for k, v in base_texts.items() if v is not None})
     except ValueError:
@@ -1042,7 +1061,7 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
     bump = bump_type(parse_version(base_version), parse_version(head_version))
 
     severity, findings = NONE, []
-    for spec_path in owned:
+    for spec_path in sorted(set(owned) | set(base_owned)):
         in_base = file_at_revision(spec_path, base_commit) is not None
         in_head = (REPO_ROOT / spec_path).is_file()
         if not in_base and not in_head:
@@ -1059,9 +1078,7 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
         findings.extend(file_findings)
 
     # A shared-schemas change counts only for a module whose specs reference that file, at either revision.
-    referenced = (referenced_shared_files(owned, head_loader)
-                  | referenced_shared_files([path for path, text in base_texts.items() if text is not None],
-                                            base_loader))
+    referenced = referenced_shared_files(owned, head_loader) | referenced_shared_files(base_owned, base_loader)
     for shared_path in sorted(referenced & shared_changes.keys()):
         shared_severity, shared_findings = shared_changes[shared_path]
         if shared_severity > severity:
