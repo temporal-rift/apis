@@ -22,6 +22,7 @@ Exit status is 0 when every module satisfies its required bump, 1 otherwise.
 """
 
 import argparse
+import posixpath
 import re
 import subprocess
 import sys
@@ -176,14 +177,6 @@ def spec_files_for_module(module):
     return sorted(set(owned))
 
 
-def module_bundles_shared(module):
-    pom = REPO_ROOT / module / "pom.xml"
-    try:
-        return "shared-schemas" in pom.read_text(encoding="utf-8")
-    except OSError:
-        return False
-
-
 def shared_schema_files():
     return sorted(
         p.relative_to(REPO_ROOT).as_posix()
@@ -268,6 +261,32 @@ def collect_refs(node):
     if isinstance(node, list):
         return [ref for item in node for ref in collect_refs(item)]
     return []
+
+
+def shared_file_path(ref, from_path):
+    """The shared-schemas source file a `$ref` points into, or None when it points elsewhere."""
+    file_part = ref.split("#", 1)[0]
+    if not file_part:
+        return None
+    if from_path.startswith("shared-schemas/"):
+        candidate = posixpath.normpath(posixpath.join(posixpath.dirname(from_path), file_part))
+        return candidate if candidate.startswith("shared-schemas/") else None
+    if "shared/" not in file_part:
+        return None
+    return "shared-schemas/" + file_part.split("shared/", 1)[1]
+
+
+def referenced_shared_files(spec_paths, loader):
+    """Every shared-schemas file the specs reference, directly or through another shared file."""
+    found, pending = set(), list(spec_paths)
+    while pending:
+        path = pending.pop()
+        for ref in collect_refs(loader.load(path)):
+            shared = shared_file_path(ref, path)
+            if shared is not None and shared not in found:
+                found.add(shared)
+                pending.append(shared)
+    return found
 
 
 def spec_integrity_errors(spec_path, loader):
@@ -980,7 +999,7 @@ def required_bump(severity):
     return None
 
 
-def evaluate_module(module, base_commit, base_loader, head_loader, touched, shared_severity, shared_findings):
+def evaluate_module(module, base_commit, base_loader, head_loader, touched, shared_changes):
     """Evaluate one module; return a result dict."""
     pom_path = f"{module}/pom.xml"
     base_pom = file_at_revision(pom_path, base_commit)
@@ -1039,7 +1058,12 @@ def evaluate_module(module, base_commit, base_loader, head_loader, touched, shar
             severity = file_sev
         findings.extend(file_findings)
 
-    if module_bundles_shared(module) and shared_severity > NONE:
+    # A shared-schemas change counts only for a module whose specs reference that file, at either revision.
+    referenced = (referenced_shared_files(owned, head_loader)
+                  | referenced_shared_files([path for path, text in base_texts.items() if text is not None],
+                                            base_loader))
+    for shared_path in sorted(referenced & shared_changes.keys()):
+        shared_severity, shared_findings = shared_changes[shared_path]
         if shared_severity > severity:
             severity = shared_severity
         findings.extend(shared_findings)
@@ -1095,13 +1119,12 @@ def main(argv=None):
 
     touched = set(changed_files(base_commit))
     shared_files = [f for f in touched if f.startswith("shared-schemas/")]
-    shared_severity, shared_findings = NONE, []
+    shared_changes = {}
     for shared_path in shared_files:
         sev, items = classify_shared_pair(shared_path, base_loader.load(shared_path),
                                           head_loader.load(shared_path))
-        if sev > shared_severity:
-            shared_severity = sev
-        shared_findings.extend(items)
+        if sev > NONE:
+            shared_changes[shared_path] = (sev, items)
 
     modules = discover_modules()
     if args.modules:
@@ -1111,7 +1134,7 @@ def main(argv=None):
     results = []
     for module in modules:
         result = evaluate_module(module, base_commit, base_loader, head_loader,
-                                 touched, shared_severity, shared_findings)
+                                 touched, shared_changes)
         if result is not None:
             results.append(result)
 

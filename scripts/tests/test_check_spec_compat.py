@@ -123,6 +123,39 @@ class SpecIntegrityTests(unittest.TestCase):
         self.assertEqual(len(self.errors({"info": {}})), 1)
 
 
+class SharedReferenceTests(unittest.TestCase):
+    EVENT = "m-event/src/main/resources/asyncapi/asyncapi.yml"
+    API = "m-api/src/main/resources/openapi/v1/m.yml"
+
+    def referenced(self, docs, specs):
+        return gate.referenced_shared_files(specs, FakeLoader(docs))
+
+    def test_event_and_api_refs_map_to_the_source_tree(self):
+        docs = {
+            self.EVENT: {"components": {"schemas": {"F": {"$ref": "./shared/enums.yaml#/Faction"}}}},
+            self.API: {"components": {"schemas": {"M": {"$ref": "../shared/match-points.yaml#/MatchPoints"}}}},
+        }
+        self.assertEqual(self.referenced(docs, [self.EVENT]), {"shared-schemas/enums.yaml"})
+        self.assertEqual(self.referenced(docs, [self.API]), {"shared-schemas/match-points.yaml"})
+
+    def test_a_shared_file_referenced_through_another_counts(self):
+        docs = {
+            self.API: {"components": {"schemas": {"V": {"$ref": "../shared/victory.yaml#/Victory"}}}},
+            "shared-schemas/victory.yaml": {"Victory": {"properties": {"p": {"$ref": "./points.yaml#/Points"}}}},
+            "shared-schemas/points.yaml": {"Points": {"type": "integer"}},
+        }
+        self.assertEqual(self.referenced(docs, [self.API]),
+                         {"shared-schemas/victory.yaml", "shared-schemas/points.yaml"})
+
+    def test_a_spec_without_shared_refs_references_nothing(self):
+        docs = {self.API: {"components": {"schemas": {"A": {"type": "string"},
+                                                      "B": {"$ref": "#/components/schemas/A"}}}}}
+        self.assertEqual(self.referenced(docs, [self.API]), set())
+
+    def test_a_missing_spec_references_nothing(self):
+        self.assertEqual(self.referenced({}, [self.API]), set())
+
+
 class SchemaDiffTests(unittest.TestCase):
     def compare(self, base, head):
         return gate.compare_schemas(base, head, "test", gate.NONE, [])

@@ -88,8 +88,9 @@ module's spec `info.version`. It also fails a module whose `pom.xml` writes a ve
 
 Notes:
 
-- Changes to `shared-schemas/` count as spec changes for every module that packages them (all `*-event`
-  modules and any `*-api` module whose `pom.xml` bundles `../shared-schemas`).
+- A change to a `shared-schemas/` file counts as a spec change for every module whose specs reference that
+  file, directly or through another shared file, at the base or the head. A module that packages the shared
+  schemas without referencing the changed file needs no bump.
 - Anything the classifier cannot prove compatible (unresolvable reference, unknown constraint change) fails
   closed as breaking — bump major or restructure the edit.
 - To run the same check locally before pushing: `pip install pyyaml`, then
