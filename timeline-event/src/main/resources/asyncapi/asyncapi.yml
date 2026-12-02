@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.7.0
+  version: 7.7.1
   description: Timeline service domain events published to timeline.events
 
 servers:
@@ -284,12 +284,12 @@ components:
       title: Chain link invalidated
       description: >-
         Public chain-progress fact: the chain's pending link (created by ChainLinkThreaded) did not confirm — its
-        event resolved to a different outcome than predicted, its CHAIN_CONFLICT cascaded after Tapestry protection
-        was consumed against it, armed Tapestry absorbed an Annihilate against it (absorbing rule configured),
-        its event Stalled or cascaded, or the game ended with it unconfirmed. The payload's cause names which one
-        happened. The pending link clears without a chain penalty and chain length is unchanged; a consumer may
-        score a miss for the RESOLVED_DIFFERENTLY cause. A new Thread is possible only while the chain and game
-        remain active.
+        event resolved to a different outcome than predicted, its outcome was annihilated and its CHAIN_CONFLICT was
+        cleared, its CHAIN_CONFLICT cascaded after Tapestry protection was consumed against it, armed Tapestry
+        absorbed an Annihilate against it (absorbing rule configured), its event Stalled or cascaded, or the game
+        ended with it unconfirmed. The payload's cause names which one happened. The pending link clears without a
+        chain penalty and chain length is unchanged; a consumer may score a miss for the RESOLVED_DIFFERENTLY
+        cause. A new Thread is possible only while the chain and game remain active.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/ChainLinkInvalidatedPayload' }
     ThreadRejected:
@@ -755,12 +755,13 @@ components:
             - GAME_ENDED
           description: >-
             Why the pending link cleared. RESOLVED_DIFFERENTLY: its event resolved with a winning outcome other than
-            the linked one. NO_WINNER: its event stalled or cascaded, or the link expired because its era ended
-            without the event resolving. CHAIN_CONFLICT_CLEARED: a Chain Conflict on the link cascaded or was cleared
-            after Tapestry protection was consumed against it. ANNIHILATE_ABSORBED: armed Tapestry absorbed an
-            Annihilate against the link (absorbing rule configured). GAME_ENDED: the game ended with the link
-            pending. Optional so earlier producers and consumers stay compatible: a producer at this version always
-            sets it, and a consumer treats an absent cause as no miss.
+            the linked one, and the linked outcome was not annihilated. NO_WINNER: its event stalled or cascaded, or
+            the link expired because its era ended without the event resolving. CHAIN_CONFLICT_CLEARED: the linked
+            outcome was annihilated and the Chain Conflict on the link was cleared, so its event resolved with another
+            winner, or the conflict cascaded after Tapestry protection was consumed against the link.
+            ANNIHILATE_ABSORBED: armed Tapestry absorbed an Annihilate against the link (absorbing rule configured).
+            GAME_ENDED: the game ended with the link pending. Optional so earlier producers and consumers stay
+            compatible: a producer at this version always sets it, and a consumer treats an absent cause as no miss.
       required:
         [ gameId, eraNumber, chainId, playerId, invalidatedEventId, invalidatedOutcomeId, chainLength ]
 
