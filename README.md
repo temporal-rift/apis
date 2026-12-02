@@ -12,9 +12,12 @@ depend on a module generate their own producer/consumer code from that bundled s
 ```text
 apis/
 ├── pom.xml              ← parent: shared build config (source/javadoc jars, central-publish profile)
-├── shared-schemas/       ← EventEnvelopeHeaders + shared enums, source of truth, not its own module
+├── shared-schemas/       ← schemas shared across modules, source of truth, not its own module
+│   ├── effective-rules.yaml
 │   ├── envelope-headers.yaml
-│   └── enums.yaml
+│   ├── enums.yaml
+│   ├── match-points.yaml
+│   └── victory-rules.yaml
 ├── session-event/       ← AsyncAPI contract for session events
 │   ├── pom.xml           (own artifactId; version comes from the spec — published independently)
 │   └── src/main/resources/asyncapi/asyncapi.yml
@@ -106,8 +109,9 @@ Notes:
    as separate schemas — `headers` carries envelope metadata (`eventId`, `aggregateId`, `aggregateType`,
    `gameId`, `occurredAt`, `version`), `payload` carries the event's own fields. This maps directly onto how
    consuming services' outbox envelope already works.
-3. For `EventEnvelopeHeaders` and any of the shared enums (`Faction`, `CardType`, `SpecialAction`,
-   `ParadoxType`, `ProbabilityBand`), don't inline the definition — reference the shared source instead:
+3. For `EventEnvelopeHeaders`, `MatchPoints`, `VictoryRules` and any of the shared enums (`Faction`,
+   `CardType`, `SpecialAction`, `ParadoxType`, `ProbabilityBand`), don't inline the definition — reference
+   the shared source instead:
    ```yaml
    EventEnvelopeHeaders:
      $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'

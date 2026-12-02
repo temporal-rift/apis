@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Projection API
   description: Per-player game state and shared game history queries
-  version: 10.7.0
+  version: 10.8.0
 
 servers:
   - url: /
@@ -180,6 +180,11 @@ components:
             - $ref: '#/components/schemas/Faction'
           nullable: true
           description: Null until FactionRevealed.
+        matchPoints:
+          $ref: '#/components/schemas/MatchPoints'
+          description: >-
+            The player's cumulative era-placement match points, public to every participant: 0/1 before the first
+            era is placed. Present only under ERA_PLACEMENT; absent under TOTAL.
 
     ActionSummary:
       type: object
@@ -484,6 +489,13 @@ components:
           description: >-
             Every target the caller's own card or special named; absent for a pass and for a decision that named
             no target.
+        effect:
+          type: string
+          enum: [ BLOCKED_BY_CHAIN_PROTECTION ]
+          description: >-
+            Caller-only. Present only on the caller's own ACTION entry whose specialAction is ANNIHILATE and whose
+            Annihilate a chain protection blocked, so the target stayed eligible. No other player's response
+            carries it.
 
     SubmittedCard:
       type: object
@@ -653,6 +665,9 @@ components:
           format: uuid
         score:
           type: integer
+        matchPoints:
+          $ref: '#/components/schemas/MatchPoints'
+          description: The player's final cumulative match points. Present only under ERA_PLACEMENT.
 
     GameResult:
       type: object
@@ -707,7 +722,12 @@ components:
             Identical for every participant, present in every phase whether or not the caller has an
             assigned faction, and equal to the value carried by GameStarted for this game. Distinct from
             the per-faction objective threshold; consumers SHALL use this transmitted value and never
-            hard-code it.
+            hard-code it. Superseded by victory, which carries the threshold only when normal victory is on; read
+            victory when it is present.
+        victory:
+          $ref: '#/components/schemas/VictoryRules'
+          description: >-
+            How this game is won, public to every participant. Present whenever the game's start fact carried it.
         revision:
           type: integer
           minimum: 0
@@ -1062,6 +1082,26 @@ components:
     WinCondition:
       $ref: '../shared/enums.yaml#/WinCondition'
 
+    MatchPoints:
+      $ref: '../shared/match-points.yaml#/MatchPoints'
+
+    VictoryRules:
+      $ref: '../shared/victory-rules.yaml#/VictoryRules'
+
+    EraStanding:
+      type: object
+      required: [ playerId, eraScore, eraAward ]
+      properties:
+        playerId:
+          type: string
+          format: uuid
+        eraScore:
+          type: integer
+          description: The points the player scored in this era.
+        eraAward:
+          $ref: '#/components/schemas/MatchPoints'
+          description: The match points this era awarded the player; tied players share their places' awards.
+
     ResolvedOutcome:
       type: object
       required: [ eventId, title, winningOutcomeId, winningOutcomeDescription ]
@@ -1119,6 +1159,13 @@ components:
             recorded hand for the era. Never contains another player's cards.
           items:
             $ref: '#/components/schemas/DealtHandCard'
+        standings:
+          type: array
+          description: >-
+            The era's placement standings, public to every participant: one entry per player the game started with,
+            in seat order. Present only under ERA_PLACEMENT; absent under TOTAL.
+          items:
+            $ref: '#/components/schemas/EraStanding'
 
     GameHistoryResponse:
       type: object

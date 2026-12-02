@@ -57,6 +57,7 @@ class MessageNameUniquenessTest {
                         "CascadeCarriedForward",
                         "CorruptInversionConfirmed",
                         "AnnihilationResolved",
+                        "MimicCopyResolved",
                         "ResolutionFailed"),
                 messageNames(readModule("timeline-event")),
                 "timeline-event must define exactly its expected messages");

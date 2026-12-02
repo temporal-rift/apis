@@ -27,6 +27,7 @@ class SimulationApiFixtureTest {
     private static final String SPECIFICATION = "openapi/v1/simulation.yml";
     private static final String RUN_ID = "6f3f2a52-4f0a-4c69-9a39-2a8f0e2b9d11";
     private static final String COMPARISON_ID = "0c2b8f1e-7d3a-4e55-8b8e-1f7a9c3d2e44";
+    private static final String CASE_PATH = "/api/v1/runs/" + RUN_ID + "/cases/2a7c9e1b-3d4f-4a5b-8c6d-7e8f9a0b1c2d";
 
     private final OpenApiInteractionValidator validator = OpenApiInteractionValidator.createForSpecificationUrl(
                     Objects.requireNonNull(getClass().getClassLoader().getResource(SPECIFICATION))
@@ -90,6 +91,41 @@ class SimulationApiFixtureTest {
                 "/api/v1/comparisons/" + COMPARISON_ID, Request.Method.GET, json(comparison)));
         assertTrue(comparison.contains("\"reason\": \"FAILED_COUNTERPART\""));
         assertTrue(comparison.contains("\"complete\": false"));
+    }
+
+    @Test
+    void aPlacementReportCarriesThePairedDifferenceWithItsInterval() throws IOException {
+        var report = fixture("report-shared-win.json")
+                .replace("\"analysisVersion\": \"1\"", "\"analysisVersion\": \"3\"")
+                .replace("\"name\": \"faction_shared_win_rate\"", "\"name\": \"faction_win_rate_difference\"");
+
+        assertTrue(report.contains("\"name\": \"faction_win_rate_difference\""));
+        assertValid(validator.validateResponse("/api/v1/runs/" + RUN_ID + "/report", Request.Method.GET, json(report)));
+    }
+
+    @Test
+    void aPlacementCaseResultCarriesEachSeatsFinalMatchPoints() throws IOException {
+        assertValid(validator.validateResponse(CASE_PATH, Request.Method.GET, json(fixture("case-placement.json"))));
+    }
+
+    @Test
+    void aTotalRaceCaseResultStaysValidWithoutMatchPoints() throws IOException {
+        var totalRace = fixture("case-placement.json")
+                .replaceAll(", \"matchPoints\": \\{ \"numerator\": \\d+, \"denominator\": \\d+ }", "");
+
+        assertFalse(totalRace.contains("matchPoints"));
+        assertValid(validator.validateResponse(CASE_PATH, Request.Method.GET, json(totalRace)));
+    }
+
+    @Test
+    void finalMatchPointsWithAZeroDenominatorAreRejected() throws IOException {
+        var zeroDenominator = fixture("case-placement.json")
+                .replace("{ \"numerator\": 3, \"denominator\": 1 }", "{ \"numerator\": 3, \"denominator\": 0 }");
+
+        assertFalse(validator
+                .validateResponse(CASE_PATH, Request.Method.GET, json(zeroDenominator))
+                .getMessages()
+                .isEmpty());
     }
 
     @Test

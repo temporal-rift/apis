@@ -1,0 +1,30 @@
+VictoryRules:
+  type: object
+  description: >-
+    How the game is won, fixed for the life of the game from its effective rules. Under TOTAL the highest total
+    score wins. Under ERA_PLACEMENT every era awards match points by placement, and the highest cumulative match
+    points after the final era win; ties share the win.
+  properties:
+    standingsFormat:
+      type: string
+      enum: [ TOTAL, ERA_PLACEMENT ]
+    placementAwards:
+      type: array
+      minItems: 1
+      maxItems: 4
+      description: >-
+        Match points awarded to the first, second and later places of an era, non-increasing. Present only under
+        ERA_PLACEMENT.
+      items: { type: integer, minimum: 0 }
+    normalVictory:
+      type: boolean
+      description: >-
+        True when reaching the score threshold or a faction objective at an era boundary ends the game. Always false
+        under ERA_PLACEMENT.
+    winScoreThreshold:
+      type: integer
+      minimum: 1
+      description: >-
+        Total score at or above which a player qualifies for normal victory. Present only when normalVictory is
+        true.
+  required: [ standingsFormat, normalVictory ]

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Temporal Rift Simulation Workbench API
-  version: 9.2.1
+  version: 9.3.0
   description: >-
     Creates immutable experiment manifests whose seat tables assign one policy bundle to each seat,
     and provides durable run control, evidence inspection,
@@ -2190,7 +2190,11 @@ components:
             faction_shared_win_rate, score, ending_cause_rate, eras, cards_played,
             card_playable_rate, special_accepts, paradox_findings, or distinct_cascaded_events.
             Reports of analysis version `2` additionally carry `failure_share` (statistic
-            `RATE`, unit `cases`) in every cohort that pools seats.
+            `RATE`, unit `cases`) in every cohort that pools seats. Reports of analysis version `3`
+            additionally carry, for each faction in every cohort whose rules play `ERA_PLACEMENT`,
+            `faction_control_win_rate` (the highest-total winner's ratio on the same cases) and
+            `faction_win_rate_difference` (the paired placement-minus-control difference). Both use the
+            same seed-block bootstrap as re-scoring.
         statistic: { $ref: '#/components/schemas/MetricStatistic' }
         dimensions: { $ref: '#/components/schemas/MetricDimensions' }
         value: { type: number, nullable: true }
@@ -2513,6 +2517,8 @@ components:
       $ref: '../shared/enums.yaml#/WinCondition'
     EffectiveRules:
       $ref: '../shared/effective-rules.yaml#/EffectiveRules'
+    MatchPoints:
+      $ref: '../shared/match-points.yaml#/MatchPoints'
     TerminalEndReason:
       type: string
       enum: [ WIN_CONDITION_MET, TIMELINE_COLLAPSED, TIMELINE_STABILIZED, DECK_EXHAUSTED, RESOLUTION_FAILED, ALL_PLAYERS_ABANDONED ]
@@ -2549,6 +2555,9 @@ components:
         seatIndex: { type: integer, minimum: 0 }
         faction: { $ref: '#/components/schemas/Faction' }
         score: { type: integer }
+        matchPoints:
+          allOf: [ { $ref: '#/components/schemas/MatchPoints' } ]
+          description: The seat's final cumulative match points. Present only when the case played ERA_PLACEMENT.
     ExperimentSummary:
       type: object
       additionalProperties: false

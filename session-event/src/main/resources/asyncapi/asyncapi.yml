@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Session events
-  version: 7.5.0
+  version: 7.6.0
   description: Session module domain events published to game.events
 
 servers:
@@ -314,6 +314,12 @@ components:
     EventEnvelopeHeaders:
       $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'
 
+    MatchPoints:
+      $ref: './shared/match-points.yaml#/MatchPoints'
+
+    VictoryRules:
+      $ref: './shared/victory-rules.yaml#/VictoryRules'
+
     LobbyCreatedPayload:
       type: object
       properties:
@@ -385,10 +391,14 @@ components:
           type: integer
           minimum: 1
           description: >-
-            Total score at or above which a player qualifies for normal victory at an era boundary.
-            One value per game, identical for every player and fixed for the life of the game from the
+            Superseded by victory, which carries the threshold only when normal victory is on; read victory
+            when it is present. Total score at or above which a player qualifies for normal victory at an era
+            boundary. One value per game, identical for every player and fixed for the life of the game from the
             effective rules. Distinct from the per-faction objective threshold; consumers SHALL use this
             transmitted value and never hard-code it.
+        victory:
+          $ref: '#/components/schemas/VictoryRules'
+          description: How this game is won, fixed for its life from the effective rules.
       required: [ gameId, lobbyId, players, totalFactions, deckSize, winScoreThreshold ]
 
     GameStartedPlayer:
@@ -477,6 +487,9 @@ components:
         playerId: { type: string, format: uuid }
         faction: { $ref: '#/components/schemas/Faction' }
         score: { type: integer }
+        matchPoints:
+          $ref: '#/components/schemas/MatchPoints'
+          description: The seat's final cumulative match points. Present only under ERA_PLACEMENT.
       required: [ playerId, faction, score ]
 
     GameEndedPayload:

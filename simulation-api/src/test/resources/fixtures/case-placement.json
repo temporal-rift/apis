@@ -1,0 +1,29 @@
+{
+  "caseId": "2a7c9e1b-3d4f-4a5b-8c6d-7e8f9a0b1c2d",
+  "caseKey": "4b8d0f2a-5c6e-4f7a-9b1c-2d3e4f5a6b7c",
+  "runId": "6f3f2a52-4f0a-4c69-9a39-2a8f0e2b9d11",
+  "variantLabel": "era-placement",
+  "tableId": "T-01",
+  "seed": "42",
+  "playerCount": 3,
+  "assignments": [
+    { "seatIndex": 0, "faction": "WEAVERS", "policyId": "priority", "policyVersion": "1" },
+    { "seatIndex": 1, "faction": "ERASERS", "policyId": "priority", "policyVersion": "1" },
+    { "seatIndex": 2, "faction": "PROPHETS", "policyId": "priority", "policyVersion": "1" }
+  ],
+  "state": "SUCCEEDED",
+  "attempts": [],
+  "result": {
+    "endReason": "TIMELINE_STABILIZED",
+    "winners": [ { "seatIndex": 0, "faction": "WEAVERS", "winType": null, "winConditions": [] } ],
+    "finalScores": [
+      { "seatIndex": 0, "faction": "WEAVERS", "score": 14, "matchPoints": { "numerator": 3, "denominator": 1 } },
+      { "seatIndex": 1, "faction": "ERASERS", "score": 17, "matchPoints": { "numerator": 5, "denominator": 2 } },
+      { "seatIndex": 2, "faction": "PROPHETS", "score": 9, "matchPoints": { "numerator": 1, "denominator": 2 } }
+    ],
+    "eras": 3,
+    "rounds": 9,
+    "decisions": 81,
+    "semanticDigest": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+  }
+}
