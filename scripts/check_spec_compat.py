@@ -701,7 +701,8 @@ def schemas_disjoint(first, second):
     """Whether no value can match both schemas, as far as can be proven; False when unsure.
 
     Proof by: different JSON types (null counts when both are nullable; integer is a number), enums with no common
-    value, or a property that one object requires and the other forbids or holds to a disjoint schema.
+    value, or, when at least one schema only accepts objects, a property that one requires and the other forbids or
+    holds to a disjoint schema.
     """
     if not isinstance(first, dict) or not isinstance(second, dict):
         return False
@@ -714,6 +715,9 @@ def schemas_disjoint(first, second):
     if "enum" in first and "enum" in second:
         if not any(value in second["enum"] for value in first["enum"]):
             return True
+    # Object keywords constrain only objects: they prove nothing unless a shared value has to be an object.
+    if first_type != "object" and second_type != "object":
+        return False
     return requires_what_the_other_excludes(first, second) or requires_what_the_other_excludes(second, first)
 
 

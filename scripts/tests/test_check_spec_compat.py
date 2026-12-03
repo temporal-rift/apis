@@ -333,6 +333,15 @@ class SchemaDiffTests(unittest.TestCase):
         }
         self.assertEqual(self.compare(base, head), gate.MAJOR)
 
+    def test_oneof_untyped_branches_are_not_disjoint_by_their_object_keywords(self):
+        # The string "x" matches every branch: object keywords say nothing about non-object values.
+        def untyped(name):
+            return {"required": [name], "properties": {name: prop("string")}, "additionalProperties": False}
+
+        base = {"oneOf": [untyped("a")]}
+        head = {"oneOf": [untyped("a"), untyped("b")]}
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
     def test_oneof_of_different_types_gains_a_branch_as_minor(self):
         base = {"oneOf": [prop("number"), prop("boolean")]}
         head = {"oneOf": [prop("number"), prop("boolean"), prop("string")]}
