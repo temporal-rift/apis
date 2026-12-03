@@ -265,6 +265,22 @@ class SchemaDiffTests(unittest.TestCase):
         self.assertEqual(self.compare(base, head), gate.PATCH)
 
     def test_oneof_same_branch_count_recurses_into_optional_addition(self):
+        closed = {"additionalProperties": False}
+        base = {
+            "oneOf": [
+                schema({"a": prop("string")}, ["a"], **closed),
+                schema({"b": prop("string")}, ["b"], **closed),
+            ]
+        }
+        head = {
+            "oneOf": [
+                schema({"a": prop("string"), "c": prop("string")}, ["a"], **closed),
+                schema({"b": prop("string")}, ["b"], **closed),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MINOR)
+
+    def test_oneof_change_with_open_branches_that_may_overlap_is_breaking(self):
         base = {"oneOf": [schema({"a": prop("string")}, ["a"]), schema({"b": prop("string")}, ["b"])]}
         head = {
             "oneOf": [
@@ -272,7 +288,7 @@ class SchemaDiffTests(unittest.TestCase):
                 schema({"b": prop("string")}, ["b"]),
             ]
         }
-        self.assertEqual(self.compare(base, head), gate.MINOR)
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
 
     def test_oneof_same_branch_count_recurses_into_required_addition(self):
         base = {"oneOf": [schema({"a": prop("string")}, ["a"]), schema({"b": prop("string")}, ["b"])]}
@@ -280,6 +296,92 @@ class SchemaDiffTests(unittest.TestCase):
             "oneOf": [
                 schema({"a": prop("string"), "c": prop("string")}, ["a", "c"]),
                 schema({"b": prop("string")}, ["b"]),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
+    def test_oneof_new_branch_with_a_widened_shared_discriminator_is_minor(self):
+        def branch(kind_values, name, extra):
+            return schema(
+                {"type": prop("string", enum=kind_values), name: prop(extra)},
+                ["type", name],
+                additionalProperties=False,
+            )
+
+        base = {"oneOf": [branch(["N", "B"], "n", "number"), branch(["N", "B"], "b", "boolean")]}
+        head = {
+            "oneOf": [
+                branch(["N", "B", "C"], "n", "number"),
+                branch(["N", "B", "C"], "b", "boolean"),
+                branch(["N", "B", "C"], "c", "string"),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MINOR)
+
+    def test_oneof_new_branch_that_may_overlap_a_kept_one_is_breaking(self):
+        # {"type": "N", "n": 1, "c": "x"} matched one base branch but would match two head branches.
+        def branch(kind_values, name, extra):
+            return schema({"type": prop("string", enum=kind_values), name: prop(extra)}, ["type", name])
+
+        base = {"oneOf": [branch(["N", "B"], "n", "number"), branch(["N", "B"], "b", "boolean")]}
+        head = {
+            "oneOf": [
+                branch(["N", "B", "C"], "n", "number"),
+                branch(["N", "B", "C"], "b", "boolean"),
+                branch(["N", "B", "C"], "c", "string"),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
+    def test_oneof_untyped_branches_are_not_disjoint_by_their_object_keywords(self):
+        # The string "x" matches every branch: object keywords say nothing about non-object values.
+        def untyped(name):
+            return {"required": [name], "properties": {name: prop("string")}, "additionalProperties": False}
+
+        base = {"oneOf": [untyped("a")]}
+        head = {"oneOf": [untyped("a"), untyped("b")]}
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
+    def test_oneof_of_different_types_gains_a_branch_as_minor(self):
+        base = {"oneOf": [prop("number"), prop("boolean")]}
+        head = {"oneOf": [prop("number"), prop("boolean"), prop("string")]}
+        self.assertEqual(self.compare(base, head), gate.MINOR)
+
+    def test_oneof_new_branch_overlapping_an_unchanged_one_is_breaking(self):
+        base = {"oneOf": [prop("string", enum=["a"]), prop("string", enum=["b"])]}
+        head = {"oneOf": [prop("string", enum=["a"]), prop("string", enum=["b"]), prop("string")]}
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
+    def test_oneof_widened_kept_branches_without_a_discriminator_are_breaking(self):
+        # "b" matched one base branch but two head branches, so the head rejects a value the base accepted.
+        base = {"oneOf": [prop("string", enum=["a"]), prop("string", enum=["b"])]}
+        head = {
+            "oneOf": [
+                prop("string", enum=["a", "b"]),
+                prop("string", enum=["b", "c"]),
+                prop("string", enum=["d"]),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
+    def test_anyof_widening_finds_a_pairing_a_first_choice_would_miss(self):
+        base = {"anyOf": [prop("string", enum=["A"]), prop("string", enum=["B"])]}
+        head = {
+            "anyOf": [
+                prop("string", enum=["A", "B"]),
+                prop("string", enum=["A", "C"]),
+                prop("string", enum=["D"]),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MINOR)
+
+    def test_oneof_new_branch_with_a_kept_branch_changed_incompatibly_is_breaking(self):
+        base = {"oneOf": [schema({"a": prop("string")}, ["a"]), schema({"b": prop("string")}, ["b"])]}
+        head = {
+            "oneOf": [
+                schema({"a": prop("integer")}, ["a"]),
+                schema({"b": prop("string")}, ["b"]),
+                schema({"c": prop("string")}, ["c"]),
             ]
         }
         self.assertEqual(self.compare(base, head), gate.MAJOR)

@@ -646,6 +646,12 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
     head_norm = [without_ignored(item) for item in head_list]
     if base_norm == head_norm:
         return severity
+    if key == "oneOf" and not branches_disjoint(head_list):
+        # A value must match exactly one oneOf branch; a discriminator is only a hint and does not change that. A
+        # changed or added branch that may overlap another could make the head reject a value the base accepted, so
+        # any change to a oneOf whose branches cannot be shown to exclude each other is breaking.
+        return combine(severity, findings,
+                       f"BREAKING: {where} changes 'oneOf' branches that may overlap", MAJOR)
     if key in ("oneOf", "anyOf"):
         if len(head_norm) == len(base_norm):
             # Same branch count: classify each positional pair by what changed inside it, as allOf does below, so a
@@ -654,11 +660,20 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
             for base_branch, head_branch in zip(base_list, head_list):
                 severity = compare_schemas(base_branch, head_branch, f"{where} {key} branch", severity, findings)
             return severity
-        if len(head_norm) > len(base_norm) and all(
-            any(b == h for h in head_norm) for b in base_norm
-        ):
-            return combine(severity, findings,
-                           f"ADDED: {where} widens '{key}' with new branch", MINOR)
+        if len(head_norm) > len(base_norm):
+            if all(any(b == h for h in head_norm) for b in base_norm):
+                return combine(severity, findings,
+                               f"ADDED: {where} widens '{key}' with new branch", MINOR)
+            # A kept branch may also have changed compatibly, for instance when a shared enum it references gains
+            # the new branch's value. Match every base branch to its own head branch whose change is not breaking;
+            # the remaining head branches are the new ones.
+            matched = match_kept_branches(base_list, head_list, f"{where} {key} branch")
+            if matched is not None:
+                kept_severity, kept_findings = matched
+                findings.extend(kept_findings)
+                severity = max(severity, kept_severity)
+                return combine(severity, findings,
+                               f"ADDED: {where} widens '{key}' with new branch", MINOR)
         return combine(severity, findings,
                        f"BREAKING: {where} changes '{key}' branches", MAJOR)
     # allOf narrows when branches are added, loosens when removed.
@@ -674,6 +689,91 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
     for base_branch, head_branch in zip(base_list, head_list):
         severity = compare_schemas(base_branch, head_branch, f"{where} allOf branch", severity, findings)
     return severity
+
+
+def branches_disjoint(branches):
+    """Whether no value can match two of the branches, as far as their shapes prove it."""
+    return all(schemas_disjoint(branches[i], branches[j])
+               for i in range(len(branches)) for j in range(i + 1, len(branches)))
+
+
+def schemas_disjoint(first, second):
+    """Whether no value can match both schemas, as far as can be proven; False when unsure.
+
+    Proof by: different JSON types (null counts when both are nullable; integer is a number), enums with no common
+    value, or, when at least one schema only accepts objects, a property that one requires and the other forbids or
+    holds to a disjoint schema.
+    """
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return False
+    if first.get("nullable") and second.get("nullable"):
+        return False
+    first_type, second_type = first.get("type"), second.get("type")
+    if isinstance(first_type, str) and isinstance(second_type, str) and first_type != second_type:
+        if {first_type, second_type} != {"number", "integer"}:
+            return True
+    if "enum" in first and "enum" in second:
+        if not any(value in second["enum"] for value in first["enum"]):
+            return True
+    # Object keywords constrain only objects: they prove nothing unless a shared value has to be an object.
+    if first_type != "object" and second_type != "object":
+        return False
+    return requires_what_the_other_excludes(first, second) or requires_what_the_other_excludes(second, first)
+
+
+def requires_what_the_other_excludes(holder, other):
+    holder_properties = holder.get("properties") or {}
+    other_properties = other.get("properties") or {}
+    for name in holder.get("required") or []:
+        if name not in other_properties:
+            if other.get("additionalProperties") is False:
+                return True
+        elif name in holder_properties:
+            if schemas_disjoint(holder_properties[name], other_properties[name]):
+                return True
+    return False
+
+
+def match_kept_branches(base_list, head_list, where):
+    """Pair every base branch with a distinct head branch whose change is not breaking.
+
+    Searches for a complete pairing (augmenting paths), preferring one whose worst pair has the lowest severity.
+    Returns that severity and the findings of the chosen pairs, or None when no complete pairing exists.
+    """
+    levels = {}
+    for b_index, base_branch in enumerate(base_list):
+        for h_index, head_branch in enumerate(head_list):
+            trial = []
+            level = compare_schemas(base_branch, head_branch, where, NONE, trial)
+            if level < MAJOR:
+                levels[(b_index, h_index)] = (level, trial)
+
+    def pairing(limit):
+        owner = {}
+
+        def place(b_index, visited):
+            for h_index in range(len(head_list)):
+                edge = levels.get((b_index, h_index))
+                if edge is None or edge[0] > limit or h_index in visited:
+                    continue
+                visited.add(h_index)
+                if h_index not in owner or place(owner[h_index], visited):
+                    owner[h_index] = b_index
+                    return True
+            return False
+
+        if all(place(b_index, set()) for b_index in range(len(base_list))):
+            return owner
+        return None
+
+    for limit in (NONE, PATCH, MINOR):
+        owner = pairing(limit)
+        if owner is not None:
+            findings = []
+            for h_index, b_index in sorted(owner.items(), key=lambda pair: pair[1]):
+                findings.extend(levels[(b_index, h_index)][1])
+            return max((levels[(b, h)][0] for h, b in owner.items()), default=NONE), findings
+    return None
 
 
 def compare_media(base_media, head_media, where, severity, findings, loader_pair):
