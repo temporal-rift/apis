@@ -288,12 +288,42 @@ class SchemaDiffTests(unittest.TestCase):
         def branch(kind_values, name, extra):
             return schema({"type": prop("string", enum=kind_values), name: prop(extra)}, ["type", name])
 
-        base = {"oneOf": [branch(["N", "B"], "n", "number"), branch(["N", "B"], "b", "boolean")]}
+        def discriminator(*values):
+            return {"propertyName": "type", "mapping": {value: f"#/components/schemas/{value}" for value in values}}
+
+        base = {
+            "oneOf": [branch(["N", "B"], "n", "number"), branch(["N", "B"], "b", "boolean")],
+            "discriminator": discriminator("N", "B"),
+        }
         head = {
             "oneOf": [
                 branch(["N", "B", "C"], "n", "number"),
                 branch(["N", "B", "C"], "b", "boolean"),
                 branch(["N", "B", "C"], "c", "string"),
+            ],
+            "discriminator": discriminator("N", "B", "C"),
+        }
+        self.assertEqual(self.compare(base, head), gate.MINOR)
+
+    def test_oneof_widened_kept_branches_without_a_discriminator_are_breaking(self):
+        # "b" matched one base branch but two head branches, so the head rejects a value the base accepted.
+        base = {"oneOf": [prop("string", enum=["a"]), prop("string", enum=["b"])]}
+        head = {
+            "oneOf": [
+                prop("string", enum=["a", "b"]),
+                prop("string", enum=["b", "c"]),
+                prop("string", enum=["d"]),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
+    def test_anyof_widening_finds_a_pairing_a_first_choice_would_miss(self):
+        base = {"anyOf": [prop("string", enum=["A"]), prop("string", enum=["B"])]}
+        head = {
+            "anyOf": [
+                prop("string", enum=["A", "B"]),
+                prop("string", enum=["A", "C"]),
+                prop("string", enum=["D"]),
             ]
         }
         self.assertEqual(self.compare(base, head), gate.MINOR)

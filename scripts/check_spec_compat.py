@@ -624,7 +624,8 @@ def compare_schemas(base, head, where, severity, findings):
         h_list = head.get(key) or []
         if not b_list and not h_list:
             continue
-        severity = compare_combiner(b_list, h_list, key, where, severity, findings)
+        severity = compare_combiner(b_list, h_list, key, where, severity, findings,
+                                    base.get("discriminator"), head.get("discriminator"))
 
     if "not" in base or "not" in head:
         if without_ignored(base.get("not")) != without_ignored(head.get("not")):
@@ -641,7 +642,8 @@ def compare_schemas(base, head, where, severity, findings):
     return severity
 
 
-def compare_combiner(base_list, head_list, key, where, severity, findings):
+def compare_combiner(base_list, head_list, key, where, severity, findings,
+                     base_discriminator=None, head_discriminator=None):
     base_norm = [without_ignored(item) for item in base_list]
     head_norm = [without_ignored(item) for item in head_list]
     if base_norm == head_norm:
@@ -660,8 +662,12 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
                                f"ADDED: {where} widens '{key}' with new branch", MINOR)
             # A kept branch may also have changed compatibly, for instance when a shared discriminator enum it
             # references gains the new branch's value. Match every base branch to its own head branch whose change
-            # is not breaking; the remaining head branches are the new ones.
-            matched = match_kept_branches(base_list, head_list, f"{where} {key} branch")
+            # is not breaking; the remaining head branches are the new ones. A widened kept oneOf branch could
+            # start to overlap another one, so oneOf qualifies only when a discriminator keeps the branches
+            # exclusive.
+            exclusive = key == "anyOf" or discriminator_keeps_branches_exclusive(
+                base_discriminator, head_discriminator, len(head_list))
+            matched = match_kept_branches(base_list, head_list, f"{where} {key} branch") if exclusive else None
             if matched is not None:
                 kept_severity, kept_findings = matched
                 findings.extend(kept_findings)
@@ -685,30 +691,65 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
     return severity
 
 
-def match_kept_branches(base_list, head_list, where):
-    """Pair each base branch, in order, with a distinct head branch whose change is not breaking.
+def discriminator_keeps_branches_exclusive(base_discriminator, head_discriminator, head_count):
+    """Whether an OpenAPI discriminator, not the branches' shapes, picks the one ``oneOf`` branch a value matches.
 
-    Returns the highest severity and the findings of the chosen pairs, or None when some base branch has no such head
-    branch. A base branch prefers the earliest head branch with the lowest severity.
+    Holds when both sides name the same discriminator property, the head mapping keeps every base value on the same
+    target, and the head mapping names a distinct target for each head branch. A changed kept branch can then not
+    make two branches match one value, because the value's discriminator selects its branch.
     """
-    used = set()
-    severity = NONE
-    findings = []
-    for base_branch in base_list:
-        best = None
-        for index, head_branch in enumerate(head_list):
-            if index in used:
-                continue
+    if not isinstance(base_discriminator, dict) or not isinstance(head_discriminator, dict):
+        return False
+    name = head_discriminator.get("propertyName")
+    if not name or base_discriminator.get("propertyName") != name:
+        return False
+    base_mapping = base_discriminator.get("mapping") or {}
+    head_mapping = head_discriminator.get("mapping") or {}
+    if not base_mapping or any(head_mapping.get(value) != target for value, target in base_mapping.items()):
+        return False
+    return len(set(head_mapping.values())) == head_count
+
+
+def match_kept_branches(base_list, head_list, where):
+    """Pair every base branch with a distinct head branch whose change is not breaking.
+
+    Searches for a complete pairing (augmenting paths), preferring one whose worst pair has the lowest severity.
+    Returns that severity and the findings of the chosen pairs, or None when no complete pairing exists.
+    """
+    levels = {}
+    for b_index, base_branch in enumerate(base_list):
+        for h_index, head_branch in enumerate(head_list):
             trial = []
             level = compare_schemas(base_branch, head_branch, where, NONE, trial)
-            if level < MAJOR and (best is None or level < best[1]):
-                best = (index, level, trial)
-        if best is None:
-            return None
-        used.add(best[0])
-        severity = max(severity, best[1])
-        findings.extend(best[2])
-    return severity, findings
+            if level < MAJOR:
+                levels[(b_index, h_index)] = (level, trial)
+
+    def pairing(limit):
+        owner = {}
+
+        def place(b_index, visited):
+            for h_index in range(len(head_list)):
+                edge = levels.get((b_index, h_index))
+                if edge is None or edge[0] > limit or h_index in visited:
+                    continue
+                visited.add(h_index)
+                if h_index not in owner or place(owner[h_index], visited):
+                    owner[h_index] = b_index
+                    return True
+            return False
+
+        if all(place(b_index, set()) for b_index in range(len(base_list))):
+            return owner
+        return None
+
+    for limit in (NONE, PATCH, MINOR):
+        owner = pairing(limit)
+        if owner is not None:
+            findings = []
+            for h_index, b_index in sorted(owner.items(), key=lambda pair: pair[1]):
+                findings.extend(levels[(b_index, h_index)][1])
+            return max((levels[(b, h)][0] for h, b in owner.items()), default=NONE), findings
+    return None
 
 
 def compare_media(base_media, head_media, where, severity, findings, loader_pair):
