@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Temporal Rift Simulation Workbench API
-  version: 9.3.0
+  version: 9.4.0
   description: >-
     Creates immutable experiment manifests whose seat tables assign one policy bundle to each seat,
     and provides durable run control, evidence inspection,
@@ -2190,7 +2190,7 @@ components:
             faction_shared_win_rate, score, ending_cause_rate, eras, cards_played,
             card_playable_rate, special_accepts, paradox_findings, or distinct_cascaded_events.
             Reports of analysis version `2` additionally carry `failure_share` (statistic
-            `RATE`, unit `cases`) in every cohort that pools seats. Reports of analysis version `3`
+            `RATE`, unit `cases`) in every cohort that pools seats. Reports of analysis version `7` and later
             additionally carry, for each faction in every cohort whose rules play `ERA_PLACEMENT`,
             `faction_control_win_rate` (the highest-total winner's ratio on the same cases) and
             `faction_win_rate_difference` (the paired placement-minus-control difference). Both use the
@@ -3224,21 +3224,31 @@ components:
         heldFixed:
           type: array
           items: { $ref: '#/components/schemas/HeldFixedParameter' }
+        retired:
+          type: array
+          description: Rule properties this revision retired, each with the property that replaces it; empty or absent when none.
+          items: { $ref: '#/components/schemas/RetiredParameter' }
     ParameterDefinition:
       description: >-
         One mutable rule property of a parameter space: a `NUMBER` on a grid from `min` to `max` in
-        steps of `step`, or a `BOOLEAN` that is `true` or `false`.
+        steps of `step`, a `BOOLEAN` that is `true` or `false`, a `CHOICE` among named `values`, or a
+        `LIST` whose accepted lists its `rule` states. Clients should tolerate parameter types they do
+        not know, which later minor versions may add.
       oneOf:
         - $ref: '#/components/schemas/NumberParameterDefinition'
         - $ref: '#/components/schemas/BooleanParameterDefinition'
+        - $ref: '#/components/schemas/ChoiceParameterDefinition'
+        - $ref: '#/components/schemas/ListParameterDefinition'
       discriminator:
         propertyName: type
         mapping:
           NUMBER: '#/components/schemas/NumberParameterDefinition'
           BOOLEAN: '#/components/schemas/BooleanParameterDefinition'
+          CHOICE: '#/components/schemas/ChoiceParameterDefinition'
+          LIST: '#/components/schemas/ListParameterDefinition'
     ParameterType:
       type: string
-      enum: [ NUMBER, BOOLEAN ]
+      enum: [ NUMBER, BOOLEAN, CHOICE, LIST ]
     NumberParameterDefinition:
       type: object
       additionalProperties: false
@@ -3266,13 +3276,119 @@ components:
           minItems: 1
           items: { type: string, minLength: 1 }
         baseline: { type: boolean }
+    ChoiceParameterDefinition:
+      type: object
+      additionalProperties: false
+      required: [ type, key, services, baseline, values ]
+      description: A rule property that takes one of the named `values`; `baseline` is one of them.
+      properties:
+        type: { $ref: '#/components/schemas/ParameterType' }
+        key: { type: string, minLength: 1 }
+        services:
+          type: array
+          minItems: 1
+          items: { type: string, minLength: 1 }
+        baseline: { type: string, minLength: 1 }
+        values:
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items: { type: string, minLength: 1 }
+    ListParameterDefinition:
+      type: object
+      additionalProperties: false
+      required: [ type, key, services, baseline, optional, rule ]
+      description: >-
+        A rule property whose value is a list. `rule` states which lists are accepted. When
+        `optional` is `true` the property may also be absent from the effective rules: a `null`
+        `baseline` means the baseline rules document does not carry it, and a `null` override removes
+        it.
+      properties:
+        type: { $ref: '#/components/schemas/ParameterType' }
+        key: { type: string, minLength: 1 }
+        services:
+          type: array
+          minItems: 1
+          items: { type: string, minLength: 1 }
+        baseline:
+          type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/ListItem' }
+        optional: { type: boolean }
+        rule: { $ref: '#/components/schemas/ListRule' }
+    ListItem:
+      description: One element of a list value, a string or a number as the property defines it.
+      oneOf:
+        - type: string
+        - type: number
+    ListRule:
+      description: >-
+        Which lists a `LIST` parameter accepts: one of fixed `ALLOWED_LISTS`, or a
+        `NON_INCREASING_INTEGERS` list within the stated bounds. Clients should tolerate rule kinds
+        they do not know, which later minor versions may add.
+      oneOf:
+        - $ref: '#/components/schemas/AllowedListsRule'
+        - $ref: '#/components/schemas/NonIncreasingIntegersRule'
+      discriminator:
+        propertyName: kind
+        mapping:
+          ALLOWED_LISTS: '#/components/schemas/AllowedListsRule'
+          NON_INCREASING_INTEGERS: '#/components/schemas/NonIncreasingIntegersRule'
+    ListRuleKind:
+      type: string
+      enum: [ ALLOWED_LISTS, NON_INCREASING_INTEGERS ]
+    AllowedListsRule:
+      type: object
+      additionalProperties: false
+      required: [ kind, lists ]
+      description: The value must equal one of `lists`, element by element and in order.
+      properties:
+        kind: { $ref: '#/components/schemas/ListRuleKind' }
+        lists:
+          type: array
+          minItems: 1
+          items:
+            type: array
+            items: { $ref: '#/components/schemas/ListItem' }
+    NonIncreasingIntegersRule:
+      type: object
+      additionalProperties: false
+      required: [ kind, minLength, maxLength, firstMin, firstMax, min ]
+      description: >-
+        The value is a list of `minLength` to `maxLength` integers whose first element is `firstMin`
+        to `firstMax` and whose every later element is at least `min` and at most the element before
+        it.
+      properties:
+        kind: { $ref: '#/components/schemas/ListRuleKind' }
+        minLength: { type: integer, minimum: 1 }
+        maxLength: { type: integer, minimum: 1 }
+        firstMin: { type: integer }
+        firstMax: { type: integer }
+        min: { type: integer }
+    RetiredParameter:
+      type: object
+      additionalProperties: false
+      required: [ key, replacement ]
+      description: >-
+        A rule property an earlier revision of the space had and this one retired. An override of
+        `key`, or a baseline rules document that still carries it, is refused naming `replacement`.
+      properties:
+        key: { type: string, minLength: 1 }
+        replacement: { type: string, minLength: 1 }
     OverrideValue:
       description: >-
         The value a variant sets for a parameter: a number for a `NUMBER` parameter, a boolean for
-        a `BOOLEAN` one. A value of the other type is refused with `reason` `WRONG_TYPE`.
+        a `BOOLEAN` one, one of the named values (a string) for a `CHOICE` one, and a list for a
+        `LIST` one, or `null` to leave an optional `LIST` property out. A value of another JSON type
+        is refused with `reason` `WRONG_TYPE`; a value of the right type that the parameter does not
+        accept, with `OUT_OF_RANGE`.
       oneOf:
         - type: number
         - type: boolean
+        - type: string
+        - type: array
+          nullable: true
+          items: { $ref: '#/components/schemas/ListItem' }
     DerivedParameter:
       type: object
       additionalProperties: false
@@ -4518,9 +4634,11 @@ components:
           description: >-
             Why a variant's overrides or a campaign definition were refused. Present on variant-rule
             and campaign refusals; absent otherwise. `UNKNOWN_PARAMETER_SPACE` and `UNKNOWN_BASELINE`
-            apply to both; `UNKNOWN_PARAMETER`, `WRONG_TYPE` (a boolean for a `NUMBER` parameter or a
-            number for a `BOOLEAN` one), `OUT_OF_RANGE`, `OFF_STEP` and `CONSTRAINT_VIOLATED` apply to
-            variant overrides; `UNKNOWN_CRITERION`, `EQUAL_MASTER_SEEDS` and `INVALID_VALUE`
+            apply to both (`UNKNOWN_BASELINE` also when the baseline rules still carry a retired
+            parameter); `UNKNOWN_PARAMETER` (also for a retired parameter, naming its replacement),
+            `WRONG_TYPE` (a value of a JSON type the parameter does not take, such as a boolean for a
+            `NUMBER` parameter), `OUT_OF_RANGE` (also a `CHOICE` value not among its values or a list
+            its rule does not accept), `OFF_STEP` and `CONSTRAINT_VIOLATED` apply to variant overrides; `UNKNOWN_CRITERION`, `EQUAL_MASTER_SEEDS` and `INVALID_VALUE`
             apply to campaign definitions.
         constraintId:
           type: string
