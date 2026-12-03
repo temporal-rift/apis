@@ -624,8 +624,7 @@ def compare_schemas(base, head, where, severity, findings):
         h_list = head.get(key) or []
         if not b_list and not h_list:
             continue
-        severity = compare_combiner(b_list, h_list, key, where, severity, findings,
-                                    base.get("discriminator"), head.get("discriminator"))
+        severity = compare_combiner(b_list, h_list, key, where, severity, findings)
 
     if "not" in base or "not" in head:
         if without_ignored(base.get("not")) != without_ignored(head.get("not")):
@@ -642,12 +641,17 @@ def compare_schemas(base, head, where, severity, findings):
     return severity
 
 
-def compare_combiner(base_list, head_list, key, where, severity, findings,
-                     base_discriminator=None, head_discriminator=None):
+def compare_combiner(base_list, head_list, key, where, severity, findings):
     base_norm = [without_ignored(item) for item in base_list]
     head_norm = [without_ignored(item) for item in head_list]
     if base_norm == head_norm:
         return severity
+    if key == "oneOf" and not branches_disjoint(head_list):
+        # A value must match exactly one oneOf branch; a discriminator is only a hint and does not change that. A
+        # changed or added branch that may overlap another could make the head reject a value the base accepted, so
+        # any change to a oneOf whose branches cannot be shown to exclude each other is breaking.
+        return combine(severity, findings,
+                       f"BREAKING: {where} changes 'oneOf' branches that may overlap", MAJOR)
     if key in ("oneOf", "anyOf"):
         if len(head_norm) == len(base_norm):
             # Same branch count: classify each positional pair by what changed inside it, as allOf does below, so a
@@ -660,14 +664,10 @@ def compare_combiner(base_list, head_list, key, where, severity, findings,
             if all(any(b == h for h in head_norm) for b in base_norm):
                 return combine(severity, findings,
                                f"ADDED: {where} widens '{key}' with new branch", MINOR)
-            # A kept branch may also have changed compatibly, for instance when a shared discriminator enum it
-            # references gains the new branch's value. Match every base branch to its own head branch whose change
-            # is not breaking; the remaining head branches are the new ones. A widened kept oneOf branch could
-            # start to overlap another one, so oneOf qualifies only when a discriminator keeps the branches
-            # exclusive.
-            exclusive = key == "anyOf" or discriminator_keeps_branches_exclusive(
-                base_discriminator, head_discriminator, len(head_list))
-            matched = match_kept_branches(base_list, head_list, f"{where} {key} branch") if exclusive else None
+            # A kept branch may also have changed compatibly, for instance when a shared enum it references gains
+            # the new branch's value. Match every base branch to its own head branch whose change is not breaking;
+            # the remaining head branches are the new ones.
+            matched = match_kept_branches(base_list, head_list, f"{where} {key} branch")
             if matched is not None:
                 kept_severity, kept_findings = matched
                 findings.extend(kept_findings)
@@ -691,23 +691,43 @@ def compare_combiner(base_list, head_list, key, where, severity, findings,
     return severity
 
 
-def discriminator_keeps_branches_exclusive(base_discriminator, head_discriminator, head_count):
-    """Whether an OpenAPI discriminator, not the branches' shapes, picks the one ``oneOf`` branch a value matches.
+def branches_disjoint(branches):
+    """Whether no value can match two of the branches, as far as their shapes prove it."""
+    return all(schemas_disjoint(branches[i], branches[j])
+               for i in range(len(branches)) for j in range(i + 1, len(branches)))
 
-    Holds when both sides name the same discriminator property, the head mapping keeps every base value on the same
-    target, and the head mapping names a distinct target for each head branch. A changed kept branch can then not
-    make two branches match one value, because the value's discriminator selects its branch.
+
+def schemas_disjoint(first, second):
+    """Whether no value can match both schemas, as far as can be proven; False when unsure.
+
+    Proof by: different JSON types (null counts when both are nullable; integer is a number), enums with no common
+    value, or a property that one object requires and the other forbids or holds to a disjoint schema.
     """
-    if not isinstance(base_discriminator, dict) or not isinstance(head_discriminator, dict):
+    if not isinstance(first, dict) or not isinstance(second, dict):
         return False
-    name = head_discriminator.get("propertyName")
-    if not name or base_discriminator.get("propertyName") != name:
+    if first.get("nullable") and second.get("nullable"):
         return False
-    base_mapping = base_discriminator.get("mapping") or {}
-    head_mapping = head_discriminator.get("mapping") or {}
-    if not base_mapping or any(head_mapping.get(value) != target for value, target in base_mapping.items()):
-        return False
-    return len(set(head_mapping.values())) == head_count
+    first_type, second_type = first.get("type"), second.get("type")
+    if isinstance(first_type, str) and isinstance(second_type, str) and first_type != second_type:
+        if {first_type, second_type} != {"number", "integer"}:
+            return True
+    if "enum" in first and "enum" in second:
+        if not any(value in second["enum"] for value in first["enum"]):
+            return True
+    return requires_what_the_other_excludes(first, second) or requires_what_the_other_excludes(second, first)
+
+
+def requires_what_the_other_excludes(holder, other):
+    holder_properties = holder.get("properties") or {}
+    other_properties = other.get("properties") or {}
+    for name in holder.get("required") or []:
+        if name not in other_properties:
+            if other.get("additionalProperties") is False:
+                return True
+        elif name in holder_properties:
+            if schemas_disjoint(holder_properties[name], other_properties[name]):
+                return True
+    return False
 
 
 def match_kept_branches(base_list, head_list, where):
