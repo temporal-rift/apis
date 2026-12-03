@@ -654,11 +654,20 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
             for base_branch, head_branch in zip(base_list, head_list):
                 severity = compare_schemas(base_branch, head_branch, f"{where} {key} branch", severity, findings)
             return severity
-        if len(head_norm) > len(base_norm) and all(
-            any(b == h for h in head_norm) for b in base_norm
-        ):
-            return combine(severity, findings,
-                           f"ADDED: {where} widens '{key}' with new branch", MINOR)
+        if len(head_norm) > len(base_norm):
+            if all(any(b == h for h in head_norm) for b in base_norm):
+                return combine(severity, findings,
+                               f"ADDED: {where} widens '{key}' with new branch", MINOR)
+            # A kept branch may also have changed compatibly, for instance when a shared discriminator enum it
+            # references gains the new branch's value. Match every base branch to its own head branch whose change
+            # is not breaking; the remaining head branches are the new ones.
+            matched = match_kept_branches(base_list, head_list, f"{where} {key} branch")
+            if matched is not None:
+                kept_severity, kept_findings = matched
+                findings.extend(kept_findings)
+                severity = max(severity, kept_severity)
+                return combine(severity, findings,
+                               f"ADDED: {where} widens '{key}' with new branch", MINOR)
         return combine(severity, findings,
                        f"BREAKING: {where} changes '{key}' branches", MAJOR)
     # allOf narrows when branches are added, loosens when removed.
@@ -674,6 +683,32 @@ def compare_combiner(base_list, head_list, key, where, severity, findings):
     for base_branch, head_branch in zip(base_list, head_list):
         severity = compare_schemas(base_branch, head_branch, f"{where} allOf branch", severity, findings)
     return severity
+
+
+def match_kept_branches(base_list, head_list, where):
+    """Pair each base branch, in order, with a distinct head branch whose change is not breaking.
+
+    Returns the highest severity and the findings of the chosen pairs, or None when some base branch has no such head
+    branch. A base branch prefers the earliest head branch with the lowest severity.
+    """
+    used = set()
+    severity = NONE
+    findings = []
+    for base_branch in base_list:
+        best = None
+        for index, head_branch in enumerate(head_list):
+            if index in used:
+                continue
+            trial = []
+            level = compare_schemas(base_branch, head_branch, where, NONE, trial)
+            if level < MAJOR and (best is None or level < best[1]):
+                best = (index, level, trial)
+        if best is None:
+            return None
+        used.add(best[0])
+        severity = max(severity, best[1])
+        findings.extend(best[2])
+    return severity, findings
 
 
 def compare_media(base_media, head_media, where, severity, findings, loader_pair):

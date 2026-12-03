@@ -284,6 +284,31 @@ class SchemaDiffTests(unittest.TestCase):
         }
         self.assertEqual(self.compare(base, head), gate.MAJOR)
 
+    def test_oneof_new_branch_with_a_widened_shared_discriminator_is_minor(self):
+        def branch(kind_values, name, extra):
+            return schema({"type": prop("string", enum=kind_values), name: prop(extra)}, ["type", name])
+
+        base = {"oneOf": [branch(["N", "B"], "n", "number"), branch(["N", "B"], "b", "boolean")]}
+        head = {
+            "oneOf": [
+                branch(["N", "B", "C"], "n", "number"),
+                branch(["N", "B", "C"], "b", "boolean"),
+                branch(["N", "B", "C"], "c", "string"),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MINOR)
+
+    def test_oneof_new_branch_with_a_kept_branch_changed_incompatibly_is_breaking(self):
+        base = {"oneOf": [schema({"a": prop("string")}, ["a"]), schema({"b": prop("string")}, ["b"])]}
+        head = {
+            "oneOf": [
+                schema({"a": prop("integer")}, ["a"]),
+                schema({"b": prop("string")}, ["b"]),
+                schema({"c": prop("string")}, ["c"]),
+            ]
+        }
+        self.assertEqual(self.compare(base, head), gate.MAJOR)
+
     def test_oneof_same_branch_count_with_removed_property_is_breaking(self):
         base = {"oneOf": [schema({"a": prop("string"), "c": prop("string")}, ["a"])]}
         head = {"oneOf": [schema({"a": prop("string")}, ["a"])]}
