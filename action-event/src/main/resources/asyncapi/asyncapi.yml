@@ -1,8 +1,8 @@
 asyncapi: 3.0.0
 info:
   title: Action events
-  version: 9.8.0
-  description: Action module domain events published to game.events
+  version: 9.9.0
+  description: Action module events and the restricted round resolution handoff
 
 servers:
   kafka:
@@ -13,6 +13,10 @@ channels:
   gameEvents:
     address: game.events
     messages:
+      actorRoundPlanLocked:
+        $ref: '#/components/messages/ActorRoundPlanLocked'
+      roundParticipantReady:
+        $ref: '#/components/messages/RoundParticipantReady'
       declarationWindowOpened:
         $ref: '#/components/messages/DeclarationWindowOpened'
       declarationOptionsOffered:
@@ -54,7 +58,25 @@ channels:
       exposeBehaviorChanged:
         $ref: '#/components/messages/ExposeBehaviorChanged'
 
+  roundResolution:
+    address: game.round-resolution
+    messages:
+      roundResolutionRequested:
+        $ref: '#/components/messages/RoundResolutionRequested'
+
 operations:
+  publishRoundResolutionRequested:
+    action: send
+    channel: { $ref: '#/channels/roundResolution' }
+    messages: [ { $ref: '#/channels/roundResolution/messages/roundResolutionRequested' } ]
+  publishActorRoundPlanLocked:
+    action: send
+    channel: { $ref: '#/channels/gameEvents' }
+    messages: [ { $ref: '#/channels/gameEvents/messages/actorRoundPlanLocked' } ]
+  publishRoundParticipantReady:
+    action: send
+    channel: { $ref: '#/channels/gameEvents' }
+    messages: [ { $ref: '#/channels/gameEvents/messages/roundParticipantReady' } ]
   publishDeclarationWindowOpened:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
@@ -278,7 +300,114 @@ components:
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/ExposeBehaviorChangedPayload' }
 
+    RoundResolutionRequested:
+      name: RoundResolutionRequested
+      title: Complete round ready for restricted timeline settlement
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/RoundResolutionRequestedPayload' }
+    ActorRoundPlanLocked:
+      name: ActorRoundPlanLocked
+      title: Actor-private round receipt and plan
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/ActorRoundPlanLockedPayload' }
+    RoundParticipantReady:
+      name: RoundParticipantReady
+      title: Participant has locked a plan
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/RoundParticipantReadyPayload' }
+
   schemas:
+    RoundResolutionRequestedPayload:
+      type: object
+      additionalProperties: false
+      description: Complete frozen round. The coordinate is stable for retries, and absence of an action is represented by an empty slot.
+      required: [gameId, eraNumber, roundNumber, actionMode, plans, cancelledSlots]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        roundNumber: { type: integer, minimum: 1 }
+        actionMode: { type: string, enum: [TWO_SLOT] }
+        plans: { type: array, minItems: 1, maxItems: 5, items: { $ref: '#/components/schemas/FrozenRoundPlan' } }
+        cancelledSlots: { type: array, items: { $ref: '#/components/schemas/RoundSlotTarget' } }
+
+    FrozenRoundPlan:
+      type: object
+      additionalProperties: false
+      description: One entry per active actor. The plan ID is omitted when expiry closed an uncommitted plan.
+      required: [playerId]
+      properties:
+        playerId: { type: string, format: uuid }
+        planId: { type: string, format: uuid }
+        card: { $ref: '#/components/schemas/RoundPlanCard' }
+        special: { $ref: '#/components/schemas/RoundPlanSpecial' }
+        declaration: { $ref: '#/components/schemas/RoundPlanDeclaration' }
+
+    RoundPlanCard:
+      type: object
+      additionalProperties: false
+      description: The server validates target shape using the card in the actor's hand. Nullify targets distinct opposing players and one slot per player.
+      required: [cardInstanceId, cardType, grade]
+      properties:
+        cardInstanceId: { type: string, format: uuid }
+        targetEventId: { type: string, format: uuid }
+        sourceOutcomeId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+        targetPlayerId: { type: string, format: uuid }
+        targetEventIds: { type: array, minItems: 1, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid } }
+        nullifyTargets: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/RoundSlotTarget' } }
+        disguiseCategory: { $ref: '#/components/schemas/CardCategory' }
+        cardType: { $ref: '#/components/schemas/CardType' }
+        grade: { $ref: '#/components/schemas/CardGrade' }
+
+    RoundSlotTarget:
+      type: object
+      additionalProperties: false
+      required: [playerId, slot]
+      properties:
+        playerId: { type: string, format: uuid }
+        slot: { type: string, enum: [CARD, SPECIAL] }
+
+    RoundPlanSpecial:
+      type: object
+      additionalProperties: false
+      required: [specialAction]
+      properties:
+        specialAction: { $ref: '#/components/schemas/SpecialAction' }
+        targetEventId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+        targetPlayerId: { type: string, format: uuid }
+
+    RoundPlanDeclaration:
+      type: object
+      additionalProperties: false
+      required: [mode, targetEventId, targetOutcomeId]
+      properties:
+        mode: { type: string, enum: [RALLY, MOMENTUM] }
+        targetEventId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+
+    ActorRoundPlanLockedPayload:
+      type: object
+      additionalProperties: false
+      description: Address only to plan.playerId. Full targets are private and can never be used in a public readiness view.
+      required: [gameId, eraNumber, roundNumber, plan]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        roundNumber: { type: integer, minimum: 1 }
+        plan: { $ref: '#/components/schemas/FrozenRoundPlan' }
+
+    RoundParticipantReadyPayload:
+      type: object
+      additionalProperties: false
+      description: Public readiness carries only the actor and round coordinate.
+      required: [gameId, eraNumber, roundNumber, playerId]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        roundNumber: { type: integer, minimum: 1 }
+        playerId: { type: string, format: uuid }
+
     EventEnvelopeHeaders:
       $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'
 
