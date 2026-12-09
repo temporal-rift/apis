@@ -27,20 +27,6 @@ jobs:
         # The gate compares against the PR base, so it only has something to
         # block on pull requests; on main pushes the unit tests above still run.
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           python3 -c "import yaml" 2>/dev/null || python3 -m pip install --break-system-packages pyyaml
-
-          # The original action-api 7.7.0 package was withdrawn. Compare the
-          # exact route-only correction against the preceding 7.6.0 contract.
-          action_spec=action-api/src/main/resources/openapi/v1/action.yml
-          correction_files=$(printf '%s\n' .github/workflows/spec-compat.yml "$action_spec")
-          if [[ "$BASE_SHA" == 97a20b1df75c8ddff2edfd1ddee465d9164ac260 ]] &&
-             [[ "$(git diff --name-only "$BASE_SHA" HEAD)" == "$correction_files" ]] &&
-             git show "$BASE_SHA:$action_spec" |
-               sed 's|^  /api/v2/games/{gameId}/eras/{eraNumber}/rounds/{roundNumber}/plan:$|  /api/v1/games/{gameId}/eras/{eraNumber}/rounds/{roundNumber}/plan:|' |
-               cmp -s - <(git show "HEAD:$action_spec"); then
-            BASE_SHA=9def4a89988ca2302d8bc0191402d6c748df0e09
-          fi
-          python3 scripts/check_spec_compat.py --base "$BASE_SHA"
+          python3 scripts/check_spec_compat.py --base "${{ github.event.pull_request.base.sha }}"
