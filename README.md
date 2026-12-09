@@ -22,6 +22,7 @@ apis/
 │   ├── pom.xml           (own artifactId; version comes from the spec — published independently)
 │   └── src/main/resources/asyncapi/asyncapi.yml
 ├── action-event/
+├── round-resolution-event/  ← restricted game-to-timeline handoff
 ├── timeline-event/
 ├── scoring-event/
 ├── session-api/         ← OpenAPI contract for lobby/session endpoints

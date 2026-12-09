@@ -17,6 +17,7 @@
     <modules>
         <module>session-event</module>
         <module>action-event</module>
+        <module>round-resolution-event</module>
         <module>timeline-event</module>
         <module>scoring-event</module>
         <module>projection-api</module>

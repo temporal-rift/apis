@@ -2,7 +2,7 @@ asyncapi: 3.0.0
 info:
   title: Action events
   version: 9.9.0
-  description: Action module events and the restricted round resolution handoff
+  description: Action module domain events published to game.events
 
 servers:
   kafka:
@@ -13,6 +13,8 @@ channels:
   gameEvents:
     address: game.events
     messages:
+      roundActionModeSelected:
+        $ref: '#/components/messages/RoundActionModeSelected'
       actorRoundPlanLocked:
         $ref: '#/components/messages/ActorRoundPlanLocked'
       roundParticipantReady:
@@ -58,17 +60,11 @@ channels:
       exposeBehaviorChanged:
         $ref: '#/components/messages/ExposeBehaviorChanged'
 
-  roundResolution:
-    address: game.round-resolution
-    messages:
-      roundResolutionRequested:
-        $ref: '#/components/messages/RoundResolutionRequested'
-
 operations:
-  publishRoundResolutionRequested:
+  publishRoundActionModeSelected:
     action: send
-    channel: { $ref: '#/channels/roundResolution' }
-    messages: [ { $ref: '#/channels/roundResolution/messages/roundResolutionRequested' } ]
+    channel: { $ref: '#/channels/gameEvents' }
+    messages: [ { $ref: '#/channels/gameEvents/messages/roundActionModeSelected' } ]
   publishActorRoundPlanLocked:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
@@ -300,11 +296,11 @@ components:
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/ExposeBehaviorChangedPayload' }
 
-    RoundResolutionRequested:
-      name: RoundResolutionRequested
-      title: Complete round ready for restricted timeline settlement
+    RoundActionModeSelected:
+      name: RoundActionModeSelected
+      title: Action mode pinned at game creation
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
-      payload: { $ref: '#/components/schemas/RoundResolutionRequestedPayload' }
+      payload: { $ref: '#/components/schemas/RoundActionModeSelectedPayload' }
     ActorRoundPlanLocked:
       name: ActorRoundPlanLocked
       title: Actor-private round receipt and plan
@@ -317,24 +313,11 @@ components:
       payload: { $ref: '#/components/schemas/RoundParticipantReadyPayload' }
 
   schemas:
-    RoundResolutionRequestedPayload:
+    LockedActorRoundPlan:
       type: object
       additionalProperties: false
-      description: Complete frozen round. The coordinate is stable for retries, and absence of an action is represented by an empty slot.
-      required: [gameId, eraNumber, roundNumber, actionMode, plans, cancelledSlots]
-      properties:
-        gameId: { type: string, format: uuid }
-        eraNumber: { type: integer, minimum: 1 }
-        roundNumber: { type: integer, minimum: 1 }
-        actionMode: { type: string, enum: [TWO_SLOT] }
-        plans: { type: array, minItems: 1, maxItems: 5, items: { $ref: '#/components/schemas/FrozenRoundPlan' } }
-        cancelledSlots: { type: array, items: { $ref: '#/components/schemas/RoundSlotTarget' } }
-
-    FrozenRoundPlan:
-      type: object
-      additionalProperties: false
-      description: One entry per active actor. The plan ID is omitted when expiry closed an uncommitted plan.
-      required: [playerId]
+      description: A privately recoverable accepted plan.
+      required: [playerId, planId]
       properties:
         playerId: { type: string, format: uuid }
         planId: { type: string, format: uuid }
@@ -386,6 +369,14 @@ components:
         targetEventId: { type: string, format: uuid }
         targetOutcomeId: { type: string, format: uuid }
 
+    RoundActionModeSelectedPayload:
+      type: object
+      additionalProperties: false
+      required: [gameId, actionMode]
+      properties:
+        gameId: { type: string, format: uuid }
+        actionMode: { type: string, enum: [SINGLE_SLOT, TWO_SLOT] }
+
     ActorRoundPlanLockedPayload:
       type: object
       additionalProperties: false
@@ -395,7 +386,7 @@ components:
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer, minimum: 1 }
         roundNumber: { type: integer, minimum: 1 }
-        plan: { $ref: '#/components/schemas/FrozenRoundPlan' }
+        plan: { $ref: '#/components/schemas/LockedActorRoundPlan' }
 
     RoundParticipantReadyPayload:
       type: object
