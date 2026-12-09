@@ -242,6 +242,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
 
+  /api/v1/games/{gameId}/eras/{eraNumber}/rounds/{roundNumber}/plan:
+    post:
+      tags: [ Action ]
+      operationId: submitRoundPlan
+      description: Locks both slots atomically in a two-slot game. An exact accepted retry returns its original receipt even after close.
+      parameters:
+        - { name: gameId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: eraNumber, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: roundNumber, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitRoundPlanRequest' }
+      responses:
+        '202':
+          description: The plan is locked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubmitRoundPlanResponse' }
+        '404':
+          description: Unknown game or caller is outside the game
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/RoundPlanProblem' }
+        '409':
+          description: Stale or closed round, wrong action mode, an existing locked plan, or reuse of a plan ID with changed content
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/RoundPlanProblem' }
+        '422':
+          description: Invalid slot or pairing. An unaccepted plan reserves neither slot.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/RoundPlanProblem' }
+
   /api/v1/games/{gameId}/eras/{eraNumber}/paradox-resolution/actions:
     post:
       tags: [ Action ]
@@ -371,6 +407,72 @@ components:
           format: uuid
         status:
           $ref: '#/components/schemas/HandSelectionStatus'
+
+    SubmitRoundPlanRequest:
+      type: object
+      additionalProperties: false
+      description: Omit either slot to leave it empty. Omitting both passes, while any declaration already accepted remains fixed.
+      required: [planId]
+      properties:
+        planId: { type: string, format: uuid }
+        card: { $ref: '#/components/schemas/RoundPlanCard' }
+        special: { $ref: '#/components/schemas/RoundPlanSpecial' }
+
+    RoundPlanCard:
+      type: object
+      additionalProperties: false
+      description: The server validates target shape using the card in the actor's hand. Nullify targets distinct opposing players and one slot per player.
+      required: [cardInstanceId]
+      properties:
+        cardInstanceId: { type: string, format: uuid }
+        targetEventId: { type: string, format: uuid }
+        sourceOutcomeId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+        targetPlayerId: { type: string, format: uuid }
+        targetEventIds: { type: array, minItems: 1, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid } }
+        nullifyTargets: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/RoundSlotTarget' } }
+        disguiseCategory: { $ref: '#/components/schemas/CardCategory' }
+
+    RoundSlotTarget:
+      type: object
+      additionalProperties: false
+      required: [playerId, slot]
+      properties:
+        playerId: { type: string, format: uuid }
+        slot: { type: string, enum: [CARD, SPECIAL] }
+
+    RoundPlanSpecial:
+      type: object
+      additionalProperties: false
+      description: RALLY and MOMENTUM use the separate declaration operation.
+      required: [specialAction]
+      properties:
+        specialAction: { $ref: '#/components/schemas/SpecialAction' }
+        targetEventId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+        targetPlayerId: { type: string, format: uuid }
+
+    SubmitRoundPlanResponse:
+      type: object
+      additionalProperties: false
+      required: [planId, status]
+      properties:
+        planId: { type: string, format: uuid }
+        status: { type: string, enum: [LOCKED] }
+
+    RoundPlanProblem:
+      type: object
+      additionalProperties: false
+      description: Slot is present when the actor can address a validation failure in that slot.
+      required: [status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }
+        slot: { type: string, enum: [CARD, SPECIAL] }
 
     SubmitActionRequest:
       type: object
