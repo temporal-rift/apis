@@ -22,6 +22,8 @@ apis/
 │   ├── pom.xml           (own artifactId; version comes from the spec — published independently)
 │   └── src/main/resources/asyncapi/asyncapi.yml
 ├── action-event/
+├── actor-round-plan-event/   ← restricted actor receipts on game.actor-round-plans
+├── round-resolution-event/   ← restricted frozen resolution input
 ├── round-resolution-event/  ← restricted game-to-timeline handoff
 ├── timeline-event/
 ├── scoring-event/
