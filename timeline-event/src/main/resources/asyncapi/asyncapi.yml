@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.8.0
+  version: 7.9.0
   description: Timeline service domain events published to timeline.events
 
 servers:
@@ -21,6 +21,8 @@ channels:
         $ref: '#/components/messages/ProbabilityStateRevealed'
       adjustedBandsPublished:
         $ref: '#/components/messages/AdjustedBandsPublished'
+      roundResolutionSettled:
+        $ref: '#/components/messages/RoundResolutionSettled'
       paradoxDetected:
         $ref: '#/components/messages/ParadoxDetected'
       paradoxResolutionPhaseStarted:
@@ -81,6 +83,10 @@ operations:
     action: send
     channel: { $ref: '#/channels/timelineEvents' }
     messages: [ { $ref: '#/channels/timelineEvents/messages/adjustedBandsPublished' } ]
+  publishRoundResolutionSettled:
+    action: send
+    channel: { $ref: '#/channels/timelineEvents' }
+    messages: [ { $ref: '#/channels/timelineEvents/messages/roundResolutionSettled' } ]
   publishParadoxDetected:
     action: send
     channel: { $ref: '#/channels/timelineEvents' }
@@ -198,6 +204,16 @@ components:
         Published once per era after Action Round 2's resolution replay completes.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/AdjustedBandsPublishedPayload' }
+    RoundResolutionSettled:
+      name: RoundResolutionSettled
+      title: Complete two-slot round settled
+      description: >-
+        Service coordination acknowledgement emitted after the complete frozen round has been durably settled
+        and its outcome and reveal facts have been registered. Round 2 settlement follows adjusted-band
+        publication. One immutable acknowledgement per game, era and round; redelivery of the input must
+        preserve this coordinate and must not apply its effects again. The payload contains no private plan details.
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/RoundResolutionSettledPayload' }
     ParadoxDetected:
       name: ParadoxDetected
       title: Paradox detected
@@ -483,6 +499,16 @@ components:
           type: array
           items: { $ref: '#/components/schemas/AdjustedBandsPublishedOutcomeBandState' }
       required: [ eventId, outcomes ]
+
+    RoundResolutionSettledPayload:
+      type: object
+      additionalProperties: false
+      required: [gameId, eraNumber, roundNumber, actionMode]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        roundNumber: { type: integer, minimum: 1, maximum: 3 }
+        actionMode: { type: string, enum: [TWO_SLOT] }
 
     AdjustedBandsPublishedPayload:
       type: object
