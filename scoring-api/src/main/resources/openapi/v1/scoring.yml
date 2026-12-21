@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Scoring API
   description: Score querying endpoints
-  version: 2.1.0
+  version: 2.2.0
 
 servers:
   - url: /
@@ -90,10 +90,38 @@ components:
         - WEAVERS
         - ACTIVISTS
 
+    ObjectiveMark:
+      type: object
+      additionalProperties: false
+      description: >-
+        Public seat result. Replace the cumulative total on delivery. Never add the delta on retry.
+      required: [ playerId, delta, total ]
+      properties:
+        playerId: { type: string, format: uuid }
+        delta: { type: integer, minimum: 0, maximum: 1 }
+        total: { type: integer, minimum: 0, maximum: 5 }
+
+    EraObjectiveMarks:
+      type: object
+      additionalProperties: false
+      required: [ eraNumber, marks ]
+      properties:
+        eraNumber: { type: integer, minimum: 1, maximum: 5 }
+        marks:
+          type: array
+          minItems: 1
+          description: One row per original seat in seat order, including abandoned seats.
+          items: { $ref: '#/components/schemas/ObjectiveMark' }
+
     PlayerScore:
       type: object
       required: [ playerId, playerName, score ]
       properties:
+        objectiveMarks:
+          type: integer
+          minimum: 0
+          maximum: 5
+          description: Public banked total in objective mode, independent of score and placement.
         playerId:
           type: string
           format: uuid
@@ -190,6 +218,10 @@ components:
       type: object
       required: [ gameId, history ]
       properties:
+        objectiveMarkHistory:
+          type: array
+          description: Public snapshots in era order, one per banked era in objective mode.
+          items: { $ref: '#/components/schemas/EraObjectiveMarks' }
         gameId:
           type: string
           format: uuid

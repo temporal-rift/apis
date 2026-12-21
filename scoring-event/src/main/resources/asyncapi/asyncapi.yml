@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Scoring events
-  version: 3.5.0
+  version: 3.6.0
   description: Scoring module domain events published to game.events
 
 servers:
@@ -13,12 +13,18 @@ channels:
   gameEvents:
     address: game.events
     messages:
+      objectiveMarksBanked:
+        $ref: '#/components/messages/ObjectiveMarksBanked'
       scoresUpdated:
         $ref: '#/components/messages/ScoresUpdated'
       eraStandingsUpdated:
         $ref: '#/components/messages/EraStandingsUpdated'
 
 operations:
+  publishObjectiveMarksBanked:
+    action: send
+    channel: { $ref: '#/channels/gameEvents' }
+    messages: [ { $ref: '#/channels/gameEvents/messages/objectiveMarksBanked' } ]
   publishScoresUpdated:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
@@ -30,6 +36,15 @@ operations:
 
 components:
   messages:
+    ObjectiveMarksBanked:
+      name: ObjectiveMarksBanked
+      title: Objective marks banked
+      description: >-
+        Scoring banks at most one mark per player once at era close from the complete settlement barrier.
+        Publish the immutable public snapshot keyed by gameId. Ignore stale or incomplete snapshots.
+        The totals are independent of score, placement and legacy objective progress.
+      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
+      payload: { $ref: '#/components/schemas/ObjectiveMarksBankedPayload' }
     ScoresUpdated:
       name: ScoresUpdated
       title: Scores updated
@@ -48,6 +63,30 @@ components:
       payload: { $ref: '#/components/schemas/EraStandingsUpdatedPayload' }
 
   schemas:
+    ObjectiveMarksBankedPayload:
+      type: object
+      additionalProperties: false
+      required: [ gameId, eraNumber, marks ]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1, maximum: 5 }
+        marks:
+          type: array
+          minItems: 1
+          description: One row per original seat in seat order, including abandoned seats.
+          items: { $ref: '#/components/schemas/ObjectiveMark' }
+
+    ObjectiveMark:
+      type: object
+      additionalProperties: false
+      description: >-
+        Public seat result. Replace the cumulative total on delivery. Never add the delta on retry.
+      required: [ playerId, delta, total ]
+      properties:
+        playerId: { type: string, format: uuid }
+        delta: { type: integer, minimum: 0, maximum: 1 }
+        total: { type: integer, minimum: 0, maximum: 5 }
+
     EventEnvelopeHeaders:
       $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'
 
