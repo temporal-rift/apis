@@ -393,7 +393,7 @@ components:
         foresightModes:
           type: array
           uniqueItems: true
-          description: Publicly valid Foresight modes for this actor in objective mode, empty when none. Does not disclose targets or preview contents.
+          description: Available Foresight modes for this actor in objective mode, empty when none.
           items: { $ref: '#/components/schemas/ForesightMode' }
         unavailableReason:
           $ref: '#/components/schemas/SpecialActionUnavailableReason'

@@ -446,12 +446,9 @@ components:
       additionalProperties: false
       description: >-
         RALLY and MOMENTUM use the separate declaration operation.
-        In objective mode, FORESIGHT requires a known foresightMode. WRITE_AND_PREVIEW requires current
-        event and outcome IDs in Round 1 before Era 5. WRITE requires current event and outcome IDs in
-        Round 1 or 2 and grants no preview. PREVIEW_ONLY requires no target in Round 1 before Era 5.
-        RESERVE requires reservation and no game-instance targets in Round 2 before Era 5 after a delivered
-        Round 1 preview. Only RESERVE permits reservation. No Foresight mode permits a player target.
-        Reservations never change the deck. Other specials and legacy plans omit both fields.
+        Objective-mode FORESIGHT requires foresightMode. WRITE and WRITE_AND_PREVIEW target
+        a current event and outcome. PREVIEW_ONLY has no target; RESERVE uses only reservation.
+        Other specials and legacy plans omit foresightMode and reservation.
       required: [specialAction]
       properties:
         specialAction: { $ref: '#/components/schemas/SpecialAction' }

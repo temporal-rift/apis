@@ -493,7 +493,7 @@ components:
           type: integer
           minimum: 0
           maximum: 5
-          description: Final banked marks for every participant in objective mode, including those who abandoned.
+          description: Final banked marks in objective mode, including abandoned players.
         matchPoints:
           $ref: '#/components/schemas/MatchPoints'
           description: The seat's final cumulative match points. Present only under ERA_PLACEMENT.
@@ -617,7 +617,7 @@ components:
 
     EventsDrawnFutureEvent:
       type: object
-      description: In objective mode catalog identity, theme, successor themes and catalog outcome indices are present for both fresh and carried revealed events. Carries preserve instance IDs.
+      description: A revealed event, including its printed catalog identity and themes in objective mode. Carries retain instance IDs.
       properties:
         eventId: { type: string, format: uuid }
         catalogEventId:
@@ -732,7 +732,7 @@ components:
         title: { type: string }
         outcomes:
           type: array
-          description: Outcomes in immutable zero-based catalog order. Preview identity and ordering are private to the foretelling actor.
+          description: Outcomes in immutable zero-based catalog order, visible only to the foretelling actor.
           items: { $ref: '#/components/schemas/ForesightRevealedOutcome' }
       required: [ catalogEventId, title, outcomes ]
 
