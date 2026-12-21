@@ -32,10 +32,10 @@ paths:
             only the caller's earned and private state. `revision`/`lastUpdatedAt` are freshness markers for polling
             one game and never promise global or cross-topic event order. After reload or a failed submission the
             client SHALL refresh this view and retry at most once against the fresh era/round/deadline coordinates.
-            Only entitled fields are serialized: exact live probabilities appear solely in the caller's own
-            `myRevealedIntel`, carry-forward weights never appear, and private score reasons beyond the published
-            history shape are omitted. Each outcome's `initialProbability` is the card's printed starting weight,
-            public card data rather than live state.
+            Each outcome's `initialProbability` is its printed starting weight. In objective mode,
+            `openingWeight` and `openingEligible` publish the fixed era opening for fresh and carried events.
+            Later exact weights appear only in the caller's own `myRevealedIntel`. Private score reasons
+            beyond the published history shape are omitted.
           content:
             application/json:
               schema:
