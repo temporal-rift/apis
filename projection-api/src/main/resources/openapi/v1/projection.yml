@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Projection API
   description: Per-player game state and shared game history queries
-  version: 11.1.0
+  version: 11.2.0
 
 servers:
   - url: /
@@ -32,10 +32,10 @@ paths:
             only the caller's earned and private state. `revision`/`lastUpdatedAt` are freshness markers for polling
             one game and never promise global or cross-topic event order. After reload or a failed submission the
             client SHALL refresh this view and retry at most once against the fresh era/round/deadline coordinates.
-            Only entitled fields are serialized: exact live probabilities appear solely in the caller's own
-            `myRevealedIntel`, carry-forward weights never appear, and private score reasons beyond the published
-            history shape are omitted. Each outcome's `initialProbability` is the card's printed starting weight,
-            public card data rather than live state.
+            Each outcome's `initialProbability` is its printed starting weight. In objective mode,
+            `openingWeight` and `openingEligible` publish the fixed era opening for fresh and carried events.
+            Later exact weights appear only in the caller's own `myRevealedIntel`. Private score reasons
+            beyond the published history shape are omitted.
           content:
             application/json:
               schema:
@@ -126,10 +126,172 @@ components:
             as rounds advance without a new HandDealt event. Advisory only: the authoritative check is
             game-service's rejection of the submission.
 
+    EventTheme:
+      $ref: '../shared/event-theme.yaml#/EventTheme'
+
+    ForesightMode:
+      $ref: '../shared/foresight-mode.yaml#/ForesightMode'
+
+    ForesightReservation:
+      type: object
+      additionalProperties: false
+      description: >-
+        Private preview coordinate present only for RESERVE.
+      required: [ catalogEventId, outcomeIndex ]
+      properties:
+        catalogEventId: { type: string, format: uuid }
+        outcomeIndex: { type: integer, minimum: 0, maximum: 2 }
+
+    ObjectiveMarkRules:
+      type: object
+      additionalProperties: false
+      description: >-
+        Selects objective mode for the entire game. Omission preserves legacy victory rules.
+      required: [ maxEras, maxMarksPerEra ]
+      properties:
+        maxEras: { type: integer, minimum: 5, maximum: 5 }
+        maxMarksPerEra: { type: integer, minimum: 1, maximum: 1 }
+
+    ForesightReservationState:
+      type: object
+      additionalProperties: false
+      description: >-
+        Only playerId may see this reservation. Both instance IDs are present exactly for ACTIVATED.
+        Retries preserve the binding to the same fresh reveal.
+      required: [ gameId, eraNumber, playerId, reservedEra, catalogEventId, outcomeIndex, status ]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        playerId: { type: string, format: uuid }
+        reservedEra: { type: integer, minimum: 2, maximum: 5 }
+        catalogEventId: { type: string, format: uuid }
+        outcomeIndex: { type: integer, minimum: 0, maximum: 2 }
+        status: { type: string, enum: [ RESERVED, ACTIVATED, EXPIRED ] }
+        boundEventId: { type: string, format: uuid }
+        boundOutcomeId: { type: string, format: uuid }
+      not:
+        anyOf:
+          - properties:
+              status: { type: string, enum: [ ACTIVATED ] }
+            not:
+              required: [ boundEventId, boundOutcomeId ]
+          - properties:
+              status: { type: string, enum: [ RESERVED, EXPIRED ] }
+            anyOf:
+              - required: [ boundEventId ]
+              - required: [ boundOutcomeId ]
+
+    WeaverConnection:
+      type: object
+      additionalProperties: false
+      description: >-
+        Public only once the Weaver has established a link. Omit pendingLink when none is pending.
+      required: [ gameId, eraNumber, playerId, confirmedHistory, activeLinks, successorThemes, openingMatchingEventIds ]
+      properties:
+        gameId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+        playerId: { type: string, format: uuid }
+        confirmedHistory:
+          type: array
+          description: All confirmations in order, including earlier lineages.
+          items: { $ref: '#/components/schemas/ConfirmedConnection' }
+        activeLinks:
+          type: array
+          description: Current lineage in confirmation order.
+          items: { $ref: '#/components/schemas/ConfirmedConnection' }
+        successorThemes:
+          type: array
+          uniqueItems: true
+          maxItems: 2
+          not: { minItems: 1, maxItems: 1 }
+          description: Empty before the first confirmation, otherwise both successors of the active anchor.
+          items: { $ref: '#/components/schemas/EventTheme' }
+        openingMatchingEventIds:
+          type: array
+          uniqueItems: true
+          description: Eligible matches frozen at opening, unchanged by later denial or movement.
+          items: { type: string, format: uuid }
+        pendingLink: { $ref: '#/components/schemas/OutcomeTarget' }
+
+    ConfirmedConnection:
+      type: object
+      additionalProperties: false
+      required: [ eventId, outcomeId, eraNumber ]
+      properties:
+        eventId: { type: string, format: uuid }
+        outcomeId: { type: string, format: uuid }
+        eraNumber: { type: integer, minimum: 1 }
+
+    OutcomeTarget:
+      type: object
+      additionalProperties: false
+      required: [ eventId, outcomeId ]
+      properties:
+        eventId: { type: string, format: uuid }
+        outcomeId: { type: string, format: uuid }
+
+    EraObjectiveEvaluation:
+      type: object
+      additionalProperties: false
+      description: >-
+        Visible only to playerId. QUALIFIED means qualified is true and requires OUTCOME_APPLIED
+        for this event in the same era. All other reasons require false.
+      required: [ eraNumber, playerId, eventId, qualified, reason ]
+      properties:
+        eraNumber: { type: integer, minimum: 1, maximum: 5 }
+        playerId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        targetOutcomeId: { type: string, format: uuid }
+        qualified: { type: boolean }
+        reason:
+          type: string
+          enum:
+            - QUALIFIED
+            - CANCELLED
+            - TARGET_REMOVED
+            - NOT_CLEAN
+            - NOT_SOLE_LEADER
+            - NOT_LEADING
+            - NOT_CAUSAL
+            - REFERENCE_REMOVED
+            - NO_CONTRIBUTION
+            - INSUFFICIENT_GAIN
+            - RESTART_INELIGIBLE
+            - INFEASIBLE
+            - BLOCKED
+            - NO_VALID_COMPARISON
+      not:
+        anyOf:
+          - properties:
+              qualified: { type: boolean, enum: [ true ] }
+              reason: { not: { type: string, enum: [ QUALIFIED ] } }
+          - properties:
+              qualified: { type: boolean, enum: [ false ] }
+              reason: { type: string, enum: [ QUALIFIED ] }
+
+    ObjectiveMark:
+      type: object
+      additionalProperties: false
+      description: >-
+        Public seat result. Replace the cumulative total on delivery. Never add the delta on retry.
+      required: [ playerId, delta, total ]
+      properties:
+        playerId: { type: string, format: uuid }
+        delta: { type: integer, minimum: 0, maximum: 1 }
+        total: { type: integer, minimum: 0, maximum: 5 }
+
     EventOutcome:
       type: object
       required: [ outcomeId, description, initialProbability ]
       properties:
+        openingWeight:
+          type: integer
+          minimum: 0
+          maximum: 90
+          description: Public weight after restoration and automatic re-erasure, fixed before Momentum.
+        openingEligible:
+          type: boolean
+          description: Eligibility at the same opening, including false for an erased outcome.
         outcomeId:
           type: string
           format: uuid
@@ -147,6 +309,13 @@ components:
       type: object
       required: [ eventId, title, carryOverState, outcomes ]
       properties:
+        theme: { $ref: '#/components/schemas/EventTheme' }
+        successorThemes:
+          type: array
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/EventTheme' }
         eventId:
           type: string
           format: uuid
@@ -164,6 +333,7 @@ components:
       type: object
       required: [ playerId, score, isConnected ]
       properties:
+        objectiveMarks: { type: integer, minimum: 0, maximum: 5 }
         playerId:
           type: string
           format: uuid
@@ -392,6 +562,11 @@ components:
       type: object
       required: [ playerId, mode, targetEventId, targetOutcomeId, eraNumber ]
       properties:
+        openingWeight: { type: integer, minimum: 0, maximum: 90 }
+        qualifyingWeight:
+          type: integer
+          minimum: 0
+          description: Opening weight plus the required campaign gain. A threshold above the ceiling is unreachable.
         playerId:
           type: string
           format: uuid
@@ -596,6 +771,11 @@ components:
       description: The caller's own availability of one faction special for the current action round.
       required: [ specialAction, isAvailableThisRound ]
       properties:
+        foresightModes:
+          type: array
+          uniqueItems: true
+          description: Modes available to the caller for Foresight in objective mode, empty when none.
+          items: { $ref: '#/components/schemas/ForesightMode' }
         specialAction:
           $ref: '#/components/schemas/SpecialAction'
         isAvailableThisRound:
@@ -672,6 +852,7 @@ components:
       type: object
       required: [ playerId, score ]
       properties:
+        objectiveMarks: { type: integer, minimum: 0, maximum: 5 }
         playerId:
           type: string
           format: uuid
@@ -750,6 +931,8 @@ components:
       additionalProperties: false
       required: [specialAction]
       properties:
+        foresightMode: { $ref: '#/components/schemas/ForesightMode' }
+        reservation: { $ref: '#/components/schemas/ForesightReservation' }
         specialAction: { $ref: '#/components/schemas/SpecialAction' }
         targetEventId: { type: string, format: uuid }
         targetOutcomeId: { type: string, format: uuid }
@@ -774,8 +957,23 @@ components:
 
     PlayerGameStateResponse:
       type: object
+      description: >-
+        In objective mode include each objective field when its source exists. Known empty private lists
+        are empty arrays. Use banked totals independently of legacy scores, placement and objective progress.
       required: [ gameId, eraNumber, phase, myHand, myScore, myRevealedIntel, activeEvents, players ]
       properties:
+        objectiveMarkRules: { $ref: '#/components/schemas/ObjectiveMarkRules' }
+        myObjectiveMarks: { type: integer, minimum: 0, maximum: 5 }
+        myObjectiveEvaluations:
+          type: array
+          description: Only the caller's evaluations by era, even after the game ends.
+          items: { $ref: '#/components/schemas/EraObjectiveEvaluation' }
+        myForesightReservation: { $ref: '#/components/schemas/ForesightReservationState' }
+        myWriting:
+          description: Present only for the caller's active writing. Omit on loss.
+          allOf:
+            - $ref: '#/components/schemas/OutcomeTarget'
+        weaverConnection: { $ref: '#/components/schemas/WeaverConnection' }
         gameId:
           type: string
           format: uuid
@@ -1207,6 +1405,11 @@ components:
       type: object
       required: [ eraNumber, outcomes, paradoxesCascaded, myHand ]
       properties:
+        objectiveMarks:
+          type: array
+          minItems: 1
+          description: One row per original seat in seat order, including abandoned seats.
+          items: { $ref: '#/components/schemas/ObjectiveMark' }
         eraNumber:
           type: integer
           minimum: 1
