@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Action events
-  version: 10.0.0
+  version: 10.1.0
   description: Action module domain events published to game.events
 
 servers:
@@ -390,6 +390,11 @@ components:
       properties:
         specialAction: { $ref: '#/components/schemas/SpecialAction' }
         available: { type: boolean }
+        foresightModes:
+          type: array
+          uniqueItems: true
+          description: Publicly valid Foresight modes for this actor in objective mode, empty when none. Does not disclose targets or preview contents.
+          items: { $ref: '#/components/schemas/ForesightMode' }
         unavailableReason:
           $ref: '#/components/schemas/SpecialActionUnavailableReason'
           description: Reason the special is unavailable; present only when available is false.
@@ -704,6 +709,16 @@ components:
         mode: { $ref: '#/components/schemas/ActivistDeclarationMode' }
         targetEventId: { type: string, format: uuid }
         targetOutcomeId: { type: string, format: uuid }
+        openingWeight:
+          type: integer
+          minimum: 0
+          maximum: 90
+          description: Public opening weight of the campaign target in objective mode.
+        qualifyingWeight:
+          type: integer
+          minimum: 0
+          maximum: 90
+          description: Public minimum final weight required for the objective-mode campaign to qualify.
       required: [ gameId, eraNumber, roundNumber, playerId, mode, targetEventId, targetOutcomeId ]
 
     ExposeInfluenceSignature:
@@ -756,3 +771,6 @@ components:
 
     SpecialActionUnavailableReason:
       $ref: './shared/enums.yaml#/SpecialActionUnavailableReason'
+
+    ForesightMode:
+      $ref: './shared/foresight-mode.yaml#/ForesightMode'
