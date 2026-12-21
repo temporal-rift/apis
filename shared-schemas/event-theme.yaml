@@ -1,0 +1,3 @@
+EventTheme:
+  type: string
+  enum: [ POLITICS, CONFLICT, INFRASTRUCTURE, KNOWLEDGE, ANOMALY, SURVIVAL ]

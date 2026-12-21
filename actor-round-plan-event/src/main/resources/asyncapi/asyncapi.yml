@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Actor round plan events
-  version: 1.0.0
+  version: 1.1.0
   description: Private game-to-read-service receipt of an accepted actor round plan
 
 servers:
@@ -71,12 +71,28 @@ components:
     RoundPlanSpecial:
       type: object
       additionalProperties: false
+      description: >-
+        The accepted special action, including any private Foresight intent and reservation.
       required: [specialAction]
       properties:
         specialAction: { $ref: '#/components/schemas/SpecialAction' }
         targetEventId: { type: string, format: uuid }
         targetOutcomeId: { type: string, format: uuid }
         targetPlayerId: { type: string, format: uuid }
+        foresightMode: { $ref: '#/components/schemas/ForesightMode' }
+        reservation: { $ref: '#/components/schemas/ForesightReservation' }
+
+    ForesightReservation:
+      type: object
+      additionalProperties: false
+      description: The immutable catalog coordinate of a privately previewed future outcome.
+      required: [catalogEventId, outcomeIndex]
+      properties:
+        catalogEventId: { type: string, format: uuid }
+        outcomeIndex: { type: integer, minimum: 0, maximum: 2 }
+
+    ForesightMode:
+      $ref: './shared/foresight-mode.yaml#/ForesightMode'
 
     RoundPlanDeclaration:
       type: object

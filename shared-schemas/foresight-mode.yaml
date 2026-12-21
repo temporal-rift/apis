@@ -1,0 +1,3 @@
+ForesightMode:
+  type: string
+  enum: [ WRITE_AND_PREVIEW, WRITE, PREVIEW_ONLY, RESERVE ]

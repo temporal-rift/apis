@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Session events
-  version: 8.0.0
+  version: 8.1.0
   description: Session module domain events published to game.events
 
 servers:
@@ -390,7 +390,18 @@ components:
         victory:
           $ref: '#/components/schemas/VictoryRules'
           description: How this game is won, fixed for its life from the effective rules.
+        objectiveMarkRules:
+          $ref: '#/components/schemas/ObjectiveMarkRules'
       required: [ gameId, lobbyId, players, totalFactions, deckSize ]
+
+    ObjectiveMarkRules:
+      type: object
+      additionalProperties: false
+      description: Presence selects objective marks for the life of this game. Absence preserves legacy victory rules.
+      required: [maxEras, maxMarksPerEra]
+      properties:
+        maxEras: { type: integer, const: 5 }
+        maxMarksPerEra: { type: integer, const: 1 }
 
     GameStartedPlayer:
       type: object
@@ -478,6 +489,11 @@ components:
         playerId: { type: string, format: uuid }
         faction: { $ref: '#/components/schemas/Faction' }
         score: { type: integer }
+        objectiveMarks:
+          type: integer
+          minimum: 0
+          maximum: 5
+          description: Final banked marks in objective mode, including abandoned players.
         matchPoints:
           $ref: '#/components/schemas/MatchPoints'
           description: The seat's final cumulative match points. Present only under ERA_PLACEMENT.
@@ -491,7 +507,8 @@ components:
           type: string
           description: >-
             WIN_CONDITION_MET, TIMELINE_COLLAPSED, TIMELINE_STABILIZED, DECK_EXHAUSTED, RESOLUTION_FAILED
-            or ALL_PLAYERS_ABANDONED. The last three are abnormal endings without winners.
+            or ALL_PLAYERS_ABANDONED. The last three are abnormal endings without winners. Objective-mode Era 5
+            ends with TIMELINE_STABILIZED and its authoritative winners.
         finalScores:
           type: array
           description: >-
@@ -583,6 +600,11 @@ components:
       type: object
       properties:
         outcomeId: { type: string, format: uuid }
+        catalogOutcomeIndex:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: Immutable zero-based printed catalog outcome index, present in objective mode, including carry.
         description: { type: string }
         initialProbability:
           type: integer
@@ -595,8 +617,22 @@ components:
 
     EventsDrawnFutureEvent:
       type: object
+      description: A revealed event, including its printed catalog identity and themes in objective mode. Carries retain instance IDs.
       properties:
         eventId: { type: string, format: uuid }
+        catalogEventId:
+          type: string
+          format: uuid
+          description: Printed catalog identity for this revealed current event in objective mode, including carry.
+        theme:
+          $ref: '#/components/schemas/EventTheme'
+        successorThemes:
+          type: array
+          minItems: 2
+          maxItems: 2
+          uniqueItems: true
+          description: In objective mode, the two distinct printed successor themes, both different from the event's own theme.
+          items: { $ref: '#/components/schemas/EventTheme' }
         title: { type: string }
         outcomes:
           type: array
@@ -696,6 +732,7 @@ components:
         title: { type: string }
         outcomes:
           type: array
+          description: Outcomes in immutable zero-based catalog order, visible only to the foretelling actor.
           items: { $ref: '#/components/schemas/ForesightRevealedOutcome' }
       required: [ catalogEventId, title, outcomes ]
 
@@ -704,6 +741,11 @@ components:
       additionalProperties: false
       properties:
         catalogOutcomeId: { type: string, format: uuid }
+        catalogOutcomeIndex:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: The immutable zero-based catalog outcome index, present in objective-mode previews.
         description: { type: string }
         initialProbability:
           type: integer
@@ -723,3 +765,6 @@ components:
 
     WinCondition:
       $ref: './shared/enums.yaml#/WinCondition'
+
+    EventTheme:
+      $ref: './shared/event-theme.yaml#/EventTheme'

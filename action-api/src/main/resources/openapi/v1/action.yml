@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Action API
   description: Action round and paradox-resolution submission endpoints
-  version: 7.7.0
+  version: 7.8.0
 
 servers:
   - url: /
@@ -444,13 +444,31 @@ components:
     RoundPlanSpecial:
       type: object
       additionalProperties: false
-      description: RALLY and MOMENTUM use the separate declaration operation.
+      description: >-
+        RALLY and MOMENTUM use the separate declaration operation.
+        Objective-mode FORESIGHT requires foresightMode. WRITE and WRITE_AND_PREVIEW target
+        a current event and outcome. PREVIEW_ONLY has no target; RESERVE uses only reservation.
+        Other specials and legacy plans omit foresightMode and reservation.
       required: [specialAction]
       properties:
         specialAction: { $ref: '#/components/schemas/SpecialAction' }
         targetEventId: { type: string, format: uuid }
         targetOutcomeId: { type: string, format: uuid }
         targetPlayerId: { type: string, format: uuid }
+        foresightMode: { $ref: '#/components/schemas/ForesightMode' }
+        reservation: { $ref: '#/components/schemas/ForesightReservation' }
+
+    ForesightReservation:
+      type: object
+      additionalProperties: false
+      description: The immutable catalog coordinate of a privately previewed future outcome.
+      required: [catalogEventId, outcomeIndex]
+      properties:
+        catalogEventId: { type: string, format: uuid }
+        outcomeIndex: { type: integer, minimum: 0, maximum: 2 }
+
+    ForesightMode:
+      $ref: '../shared/foresight-mode.yaml#/ForesightMode'
 
     SubmitRoundPlanResponse:
       type: object
