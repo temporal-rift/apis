@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.12.0
+  version: 7.13.0
   description: >-
     Timeline service domain events published to timeline.events keyed by gameId.
     Retry immutable snapshots with the original identity. Discard incomplete or stale coordinates.
@@ -941,6 +941,24 @@ components:
       properties:
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
+        actionFactEventIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >-
+            Exact set of envelope eventId values for AnnihilationResolved and CorruptInversionConfirmed
+            emitted for this game and era across all rounds, including negative confirmations.
+            Wait for all named results before scoring. An empty set attests to none. Omission retains
+            legacy behavior. Exclude cancelled actions that emitted no result.
+        mimicCopyEventIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >-
+            Exact set of envelope eventId values for MimicCopyResolved emitted for this game and era,
+            including unsuccessful copies. Wait for these results before scoring only when the game's
+            scoring rules require a copied transfer. An empty set attests to none. Omission retains
+            legacy behavior.
         chainFactEventIds:
           type: array
           uniqueItems: true
