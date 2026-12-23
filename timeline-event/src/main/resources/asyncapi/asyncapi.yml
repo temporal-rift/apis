@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.10.0
+  version: 7.11.0
   description: >-
     Timeline service domain events published to timeline.events keyed by gameId.
     Retry immutable snapshots with the original identity. Discard incomplete or stale coordinates.
@@ -569,6 +569,14 @@ components:
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer, minimum: 1 }
         playerId: { type: string, format: uuid }
+        connectionRevision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: >-
+            Strictly increasing for changed public connection state within this game and era.
+            Retries retain their revision. A clear advances it even when the player must remain hidden.
+            Once observed, disregard older, equal and unversioned snapshots for this game and era.
         confirmedHistory:
           type: array
           description: All confirmations in order, including earlier lineages.
@@ -933,6 +941,15 @@ components:
       properties:
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
+        chainFactEventIds:
+          type: array
+          uniqueItems: true
+          items: { type: string, format: uuid }
+          description: >-
+            Exact set of envelope eventId values for ChainLinkAdded, ChainCompleted, ChainBroken and
+            ChainLinkInvalidated facts contributing to this game's era scoring, including cleared links.
+            Wait for all named facts before scoring. An empty set attests to none. Omission retains
+            legacy behavior. Exclude protection, threading, movement and post-game cleanup.
         objectiveEvaluations:
           type: array
           description: >-
@@ -945,9 +962,29 @@ components:
           items: { $ref: '#/components/schemas/EraTerminalResolution' }
       required: [ gameId, eraNumber, terminalResolutions ]
 
+    PublicChainState:
+      type: object
+      additionalProperties: false
+      description: >-
+        Public state after this change. The chainId must match the enclosing fact. Revision increases
+        across all chains of the game, including replacements, and is stable on retry. Project the highest
+        revision even when predecessors are missing. Ignore unversioned updates after the first revision.
+        Confirmed event IDs are in link order. An omitted pendingLink clears the previous target.
+      required: [ revision, chainId, status, length, confirmedEventIds ]
+      properties:
+        revision: { type: integer, format: int64, minimum: 1 }
+        chainId: { type: string, format: uuid }
+        status: { type: string, enum: [ ACTIVE, COMPLETED, BROKEN ] }
+        length: { type: integer, minimum: 0 }
+        confirmedEventIds:
+          type: array
+          items: { type: string, format: uuid }
+        pendingLink: { $ref: '#/components/schemas/OutcomeTarget' }
+
     ChainLinkThreadedPayload:
       type: object
       properties:
+        chainState: { $ref: '#/components/schemas/PublicChainState' }
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
         chainId: { type: string, format: uuid }
@@ -965,6 +1002,7 @@ components:
     ChainLinkAddedPayload:
       type: object
       properties:
+        chainState: { $ref: '#/components/schemas/PublicChainState' }
         gameId: { type: string, format: uuid }
         chainId: { type: string, format: uuid }
         playerId: { type: string, format: uuid }
@@ -986,6 +1024,7 @@ components:
     ChainCompletedPayload:
       type: object
       properties:
+        chainState: { $ref: '#/components/schemas/PublicChainState' }
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
         chainId: { type: string, format: uuid }
@@ -998,6 +1037,7 @@ components:
     ChainBrokenPayload:
       type: object
       properties:
+        chainState: { $ref: '#/components/schemas/PublicChainState' }
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
         chainId: { type: string, format: uuid }
@@ -1015,6 +1055,7 @@ components:
     ChainLinkInvalidatedPayload:
       type: object
       properties:
+        chainState: { $ref: '#/components/schemas/PublicChainState' }
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
         chainId: { type: string, format: uuid }
@@ -1096,6 +1137,7 @@ components:
     ChainReAnchoredPayload:
       type: object
       properties:
+        chainState: { $ref: '#/components/schemas/PublicChainState' }
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
         chainId: { type: string, format: uuid }
