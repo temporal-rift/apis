@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.11.0
+  version: 7.12.0
   description: >-
     Timeline service domain events published to timeline.events keyed by gameId.
     Retry immutable snapshots with the original identity. Discard incomplete or stale coordinates.
@@ -962,6 +962,10 @@ components:
           items: { $ref: '#/components/schemas/EraTerminalResolution' }
       required: [ gameId, eraNumber, terminalResolutions ]
 
+    PublicChainStatus:
+      type: string
+      enum: [ ACTIVE, COMPLETED, BROKEN ]
+
     PublicChainState:
       type: object
       additionalProperties: false
@@ -974,7 +978,7 @@ components:
       properties:
         revision: { type: integer, format: int64, minimum: 1 }
         chainId: { type: string, format: uuid }
-        status: { type: string, enum: [ ACTIVE, COMPLETED, BROKEN ] }
+        status: { $ref: '#/components/schemas/PublicChainStatus' }
         length: { type: integer, minimum: 0 }
         confirmedEventIds:
           type: array
