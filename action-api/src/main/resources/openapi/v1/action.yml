@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Action API
   description: Action round and paradox-resolution submission endpoints
-  version: 7.8.0
+  version: 8.0.0
 
 servers:
   - url: /
@@ -169,79 +169,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
 
-  /api/v1/games/{gameId}/eras/{eraNumber}/rounds/{roundNumber}/actions:
-    post:
-      tags: [ Action ]
-      operationId: submitAction
-      parameters:
-        - name: gameId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: eraNumber
-          in: path
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-        - name: roundNumber
-          in: path
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SubmitActionRequest'
-      responses:
-        '202':
-          description: |
-            Action submitted. An explicit pass (`actionType: PASS`, no card or target fields) returns the same
-            `SUBMITTED` shape, consumes the player's single submission slot for the round, spends no card, and
-            resolves publicly as the same neutral skip a timer expiry produces.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SubmitActionResponse'
-        '409':
-          description: |
-            Round already closed (`code: 409-01`), player already submitted (`code: 409-02`, including after an
-            accepted pass), Expose was already
-            used in this era (`code: 409-05`), or a once-per-era-budgeted special action was already used in this
-            era (`code: 409-10`).
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetail'
-        '422':
-          description: |
-            Validation error:
-            - Card not in hand (`code: 422-01`)
-            - Player jammed (`code: 422-02`)
-            - Invalid target (`code: 422-03`)
-            - Faction required for special action (`code: 422-04`)
-            - Faction does not own the submitted special action (`code: 422-05`)
-            - Target event or outcome does not belong to the current game/era (`code: 422-06`)
-            - Rally or Momentum submitted outside the declaration endpoint (`code: 422-07`)
-            - Expose is not available in this round or its target player is not eligible (`code: 422-09`)
-            - Card type is not eligible during an action round (`code: 422-10`)
-            - Card or special action cannot be played in this era or round, including Trace in Era 1 Round 1,
-              Stall or Cascade in the final era, which has no next era, Annihilate before the configured
-              earliest Annihilate round (Round 2 by default), Thread, Reweave, Rewrite or Fulfillment after the
-              configured latest faction-bet round (`game.rules.faction-bet-latest-round`, Round 2 by default),
-              and Obscure in Round 3 (`code: 422-12`). A rejected bet spends nothing and leaves the round's
-              submission slot open. A Foresight submitted after the faction-bet window is accepted and still
-              previews the next era, but writes no outcome and does not use the era's writing allowance.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/ProblemDetail'
-
   /api/v1/games/{gameId}/eras/{eraNumber}/rounds/{roundNumber}/plan:
     post:
       tags: [ Action ]
@@ -362,7 +289,7 @@ components:
 
     ActionType:
       type: string
-      enum: [ CARD, SPECIAL, PASS ]
+      enum: [ CARD, PASS ]
 
     SpecialAction:
       $ref: '../shared/enums.yaml#/SpecialAction'
@@ -446,9 +373,9 @@ components:
       additionalProperties: false
       description: >-
         RALLY and MOMENTUM use the separate declaration operation.
-        Objective-mode FORESIGHT requires foresightMode. WRITE and WRITE_AND_PREVIEW target
+        FORESIGHT requires foresightMode. WRITE and WRITE_AND_PREVIEW target
         a current event and outcome. PREVIEW_ONLY has no target; RESERVE uses only reservation.
-        Other specials and legacy plans omit foresightMode and reservation.
+        Other specials omit foresightMode and reservation.
       required: [specialAction]
       properties:
         specialAction: { $ref: '#/components/schemas/SpecialAction' }
@@ -491,181 +418,6 @@ components:
         instance: { type: string }
         code: { type: string }
         slot: { type: string, enum: [CARD, SPECIAL] }
-
-    SubmitActionRequest:
-      type: object
-      required: [ actionType ]
-      properties:
-        actionType:
-          $ref: '#/components/schemas/ActionType'
-      discriminator:
-        propertyName: actionType
-        mapping:
-          CARD: '#/components/schemas/CardActionRequest'
-          SPECIAL: '#/components/schemas/SpecialActionRequest'
-          PASS: '#/components/schemas/PassActionRequest'
-
-    CardActionRequest:
-      allOf:
-        - $ref: '#/components/schemas/SubmitActionRequest'
-        - type: object
-          required: [ cardInstanceId ]
-          properties:
-            cardInstanceId:
-              type: string
-              format: uuid
-            targetEventId:
-              type: string
-              format: uuid
-              description: >-
-                Required for scalar-event-targeting card types; must be omitted for SCAN, DECOY, and
-                player-targeting types (NULLIFY, REDIRECT, AMPLIFY, JAM, INTERCEPT).
-            targetEventIds:
-              type: array
-              nullable: true
-              minItems: 1
-              maxItems: 5
-              items:
-                type: string
-                format: uuid
-              description: >-
-                A one-to-five item event selection (an era holds up to five events), distinct by convention though not schema-enforced (see below).
-                It must be the sole target mode and cannot be combined with scalar event, player, or outcome
-                targets. game-service validates distinctness and card-specific list semantics after resolving
-                cardInstanceId.
-            sourceOutcomeId:
-              type: string
-              format: uuid
-              description: >-
-                Required when the submitted card resolves as SWING and must differ from targetOutcomeId; must be
-                omitted for player-targeting card types (NULLIFY, REDIRECT, AMPLIFY, JAM, INTERCEPT).
-            targetOutcomeId:
-              type: string
-              format: uuid
-              description: >-
-                Required for event-targeting card submissions, and for SWING must differ from sourceOutcomeId;
-                must be omitted for DECOY and player-targeting card types (NULLIFY, REDIRECT, AMPLIFY, JAM,
-                INTERCEPT) — it only identifies an outcome of a targeted event, which those types don't have.
-            targetPlayerId:
-              type: string
-              format: uuid
-              description: >-
-                Required for player-targeting card types (REDIRECT, AMPLIFY, JAM, INTERCEPT); NULLIFY uses
-                targetPlayerIds instead; must be omitted for every other card type. Must name a participant
-                in the game other than the submitting player.
-            targetPlayerIds:
-              type: array
-              nullable: true
-              minItems: 1
-              maxItems: 2
-              items:
-                type: string
-                format: uuid
-              description: >-
-                Required for NULLIFY (one entry at grade I, two at grade II); must be omitted for every other
-                card type. Must name distinct participants in the game other than the submitting player;
-                game-service validates distinctness and grade-count semantics after resolving cardInstanceId.
-            disguiseCategory:
-              $ref: '#/components/schemas/CardCategory'
-              description: >-
-                Required for DECOY, which carries no target of any kind; must be omitted for every other card
-                type. The public round summary shows this category for the Decoy play instead of its own.
-          oneOf:
-            - required: [ targetEventId ]
-              not:
-                anyOf:
-                  - required: [ targetEventIds ]
-                  - required: [ targetPlayerId ]
-                  - required: [ targetPlayerIds ]
-            - required: [ targetEventIds ]
-              not:
-                anyOf:
-                  - required: [ targetEventId ]
-                  - required: [ targetPlayerId ]
-                  - required: [ targetPlayerIds ]
-                  - required: [ sourceOutcomeId ]
-                  - required: [ targetOutcomeId ]
-            - required: [ targetPlayerId ]
-              not:
-                anyOf:
-                  - required: [ targetEventId ]
-                  - required: [ targetEventIds ]
-                  - required: [ targetPlayerIds ]
-                  - required: [ sourceOutcomeId ]
-                  - required: [ targetOutcomeId ]
-            - required: [ targetPlayerIds ]
-              not:
-                anyOf:
-                  - required: [ targetEventId ]
-                  - required: [ targetEventIds ]
-                  - required: [ targetPlayerId ]
-                  - required: [ sourceOutcomeId ]
-                  - required: [ targetOutcomeId ]
-            - required: [ disguiseCategory ]
-              not:
-                anyOf:
-                  - required: [ targetEventId ]
-                  - required: [ targetEventIds ]
-                  - required: [ targetPlayerId ]
-                  - required: [ targetPlayerIds ]
-                  - required: [ sourceOutcomeId ]
-                  - required: [ targetOutcomeId ]
-
-    SpecialActionRequest:
-      allOf:
-        - $ref: '#/components/schemas/SubmitActionRequest'
-        - type: object
-          required: [ specialAction ]
-          properties:
-            specialAction:
-              $ref: '#/components/schemas/SpecialAction'
-              description: |
-                Rally and Momentum are accepted only by the declaration endpoint during the pre-Round-1 declaration
-                window. Corrupt and Expose are player-targeting: both require targetPlayerId and must omit
-                targetEventId and targetOutcomeId. Every other special action, including Thread, requires
-                targetEventId and targetOutcomeId and must omit targetPlayerId. Thread's target names the
-                not-yet-resolved current-era outcome it anchors as the chain's next link; sourceEventId and
-                sourceOutcomeId are never used for special actions and must always be omitted.
-            sourceEventId:
-              type: string
-              format: uuid
-              description: >-
-                Unused for special actions; must always be omitted. Present only for schema symmetry with
-                CardActionRequest.
-            sourceOutcomeId:
-              type: string
-              format: uuid
-              description: >-
-                Unused for special actions; must always be omitted. Present only for schema symmetry with
-                CardActionRequest.
-            targetEventId:
-              type: string
-              format: uuid
-              description: >-
-                Required for event-targeting special actions (including Thread); must be omitted for Corrupt and
-                Expose.
-            targetOutcomeId:
-              type: string
-              format: uuid
-              description: >-
-                Required for event-targeting special actions (including Thread); must be omitted for Corrupt and
-                Expose.
-            targetPlayerId:
-              type: string
-              format: uuid
-              description: >-
-                Required for player-targeting special actions (Corrupt, Expose); must be omitted for every other
-                special action.
-
-    PassActionRequest:
-      allOf:
-        - $ref: '#/components/schemas/SubmitActionRequest'
-        - type: object
-          description: |
-            Explicit pass for an action round. Carries no card, special, or target fields; it consumes the
-            player's single submission slot for the round and resolves publicly as the same neutral skip a
-            timer expiry produces (`skipped: true` with absent category and family). No card is spent.
-          properties: { }
 
     ActivistDeclarationMode:
       type: string
@@ -714,18 +466,16 @@ components:
     ParadoxResolutionCardRequest:
       type: object
       description: |
-        Card submission carries `actionType: CARD` (or omits it for backward compatibility) with all three
+        Card submission carries `actionType: CARD` with all three
         identifiers; an explicit pass carries `actionType: PASS` with `cardInstanceId`, `targetEventId`, and
         `targetOutcomeId` all omitted. It consumes the player's single phase slot, spends no card, and resolves
         as the same neutral skip a timer expiry produces. Partial documents are rejected; game-service validates
         the variant after reading `actionType`.
+      required: [actionType]
       properties:
         actionType:
           $ref: '#/components/schemas/ActionType'
-          description: |
-            CARD submits the accompanying card (may be omitted for backward compatibility); PASS submits an
-            explicit pass with all card and target fields omitted. SPECIAL is not eligible during paradox
-            resolution.
+          description: CARD submits a card. PASS omits all card and target fields.
         cardInstanceId:
           type: string
           format: uuid
@@ -758,27 +508,6 @@ components:
           format: uuid
         status:
           $ref: '#/components/schemas/ActionSubmissionStatus'
-
-    SubmitActionResponse:
-      type: object
-      required: [ gameId, eraNumber, roundNumber, playerId, status, roundClosed ]
-      properties:
-        gameId:
-          type: string
-          format: uuid
-        eraNumber:
-          type: integer
-          minimum: 1
-        roundNumber:
-          type: integer
-          minimum: 1
-        playerId:
-          type: string
-          format: uuid
-        status:
-          $ref: '#/components/schemas/ActionSubmissionStatus'
-        roundClosed:
-          type: boolean
 
     ProblemDetail:
       type: object

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Action events
-  version: 10.1.0
+  version: 11.0.0
   description: Action module domain events published to game.events
 
 servers:
@@ -25,18 +25,12 @@ channels:
         $ref: '#/components/messages/ActionRoundStarted'
       specialActionAvailabilityReported:
         $ref: '#/components/messages/SpecialActionAvailabilityReported'
-      cardPlayed:
-        $ref: '#/components/messages/CardPlayed'
-      actionRoundPassed:
-        $ref: '#/components/messages/ActionRoundPassed'
       paradoxResolutionCardsOffered:
         $ref: '#/components/messages/ParadoxResolutionCardsOffered'
       paradoxResolutionCardPlayed:
         $ref: '#/components/messages/ParadoxResolutionCardPlayed'
       paradoxResolutionPassed:
         $ref: '#/components/messages/ParadoxResolutionPassed'
-      specialActionPlayed:
-        $ref: '#/components/messages/SpecialActionPlayed'
       playerJammed:
         $ref: '#/components/messages/PlayerJammed'
       influenceTraced:
@@ -83,14 +77,6 @@ operations:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
     messages: [ { $ref: '#/channels/gameEvents/messages/specialActionAvailabilityReported' } ]
-  publishCardPlayed:
-    action: send
-    channel: { $ref: '#/channels/gameEvents' }
-    messages: [ { $ref: '#/channels/gameEvents/messages/cardPlayed' } ]
-  publishActionRoundPassed:
-    action: send
-    channel: { $ref: '#/channels/gameEvents' }
-    messages: [ { $ref: '#/channels/gameEvents/messages/actionRoundPassed' } ]
   publishParadoxResolutionCardsOffered:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
@@ -103,10 +89,6 @@ operations:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
     messages: [ { $ref: '#/channels/gameEvents/messages/paradoxResolutionPassed' } ]
-  publishSpecialActionPlayed:
-    action: send
-    channel: { $ref: '#/channels/gameEvents' }
-    messages: [ { $ref: '#/channels/gameEvents/messages/specialActionPlayed' } ]
   publishPlayerJammed:
     action: send
     channel: { $ref: '#/channels/gameEvents' }
@@ -177,25 +159,10 @@ components:
       description: >-
         Private per-player report of which faction specials the player in playerId can use in the action round that
         just opened. playerId identifies the player the report belongs to and the sole viewer, and the message is
-        published once per player per action round. Availability is advisory: submitAction remains authoritative,
+        published once per player per action round. Availability is advisory: submitRoundPlan remains authoritative,
         and target-dependent or timeline-service prerequisite checks are not represented.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/SpecialActionAvailabilityReportedPayload' }
-    CardPlayed:
-      name: CardPlayed
-      title: Card played
-      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
-      payload: { $ref: '#/components/schemas/CardPlayedPayload' }
-    ActionRoundPassed:
-      name: ActionRoundPassed
-      title: Action round passed
-      description: >-
-        Private fact recording one player's explicit pass in an open action round. It consumes the player's
-        single round slot exactly like CardPlayed or SpecialActionPlayed, so consumers count it toward closing the
-        round once every player has submitted or passed, but it carries no card or action detail. Publicly the
-        pass appears only as the same neutral skip a timer expiry produces.
-      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
-      payload: { $ref: '#/components/schemas/ActionRoundPassedPayload' }
     ParadoxResolutionCardsOffered:
       name: ParadoxResolutionCardsOffered
       title: Paradox resolution cards offered
@@ -221,11 +188,6 @@ components:
         at close: the player resolves as the same neutral skip a timer expiry produces.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/ParadoxResolutionPassedPayload' }
-    SpecialActionPlayed:
-      name: SpecialActionPlayed
-      title: Special action played
-      headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
-      payload: { $ref: '#/components/schemas/SpecialActionPlayedPayload' }
     PlayerJammed:
       name: PlayerJammed
       title: Player jammed
@@ -308,7 +270,7 @@ components:
       required: [gameId, actionMode]
       properties:
         gameId: { type: string, format: uuid }
-        actionMode: { type: string, enum: [SINGLE_SLOT, TWO_SLOT] }
+        actionMode: { type: string, enum: [TWO_SLOT] }
 
     RoundParticipantReadyPayload:
       type: object
@@ -410,95 +372,6 @@ components:
           not:
             required: [ unavailableReason ]
 
-    CardPlayedPayload:
-      type: object
-      description: >-
-        Exactly one target mode is present: targetEventId, targetEventIds, targetPlayerId, or targetPlayerIds,
-        except for a Decoy, which carries only disguiseCategory and no target of any kind.
-        A multi-event list contains one to three distinct event ids and cannot include player or outcome targets.
-        A multi-player list contains one to two distinct player ids and cannot include event or outcome targets.
-        Nullify plays populate targetPlayerIds (one entry at grade I, two at grade II); every other
-        player-targeting type populates targetPlayerId. Card-specific
-        target semantics are validated by game-service after it resolves the submitted card instance.
-      properties:
-        gameId: { type: string, format: uuid }
-        eraNumber: { type: integer }
-        roundNumber: { type: integer }
-        playerId: { type: string, format: uuid }
-        cardInstanceId: { type: string, format: uuid }
-        cardType: { $ref: '#/components/schemas/CardType' }
-        grade: { $ref: '#/components/schemas/CardGrade' }
-        targetEventId: { type: string, format: uuid }
-        targetEventIds:
-          type: array
-          minItems: 1
-          maxItems: 5
-          uniqueItems: true
-          items: { type: string, format: uuid }
-        targetPlayerId: { type: string, format: uuid }
-        targetPlayerIds:
-          type: array
-          minItems: 1
-          maxItems: 2
-          uniqueItems: true
-          items: { type: string, format: uuid }
-        sourceOutcomeId: { type: string, format: uuid }
-        targetOutcomeId: { type: string, format: uuid }
-        disguiseCategory:
-          $ref: '#/components/schemas/CardCategory'
-          description: The category a Decoy declared as its disguise; present only for DECOY.
-      required: [ gameId, eraNumber, roundNumber, playerId, cardInstanceId, cardType, grade ]
-      oneOf:
-        - required: [ targetEventId ]
-          not:
-            anyOf:
-              - required: [ targetEventIds ]
-              - required: [ targetPlayerId ]
-              - required: [ targetPlayerIds ]
-        - required: [ targetEventIds ]
-          not:
-            anyOf:
-              - required: [ targetEventId ]
-              - required: [ targetPlayerId ]
-              - required: [ targetPlayerIds ]
-              - required: [ sourceOutcomeId ]
-              - required: [ targetOutcomeId ]
-        - required: [ targetPlayerId ]
-          not:
-            anyOf:
-              - required: [ targetEventId ]
-              - required: [ targetEventIds ]
-              - required: [ targetPlayerIds ]
-              - required: [ sourceOutcomeId ]
-              - required: [ targetOutcomeId ]
-        - required: [ targetPlayerIds ]
-          not:
-            anyOf:
-              - required: [ targetEventId ]
-              - required: [ targetEventIds ]
-              - required: [ targetPlayerId ]
-              - required: [ sourceOutcomeId ]
-              - required: [ targetOutcomeId ]
-        - required: [ disguiseCategory ]
-          not:
-            anyOf:
-              - required: [ targetEventId ]
-              - required: [ targetEventIds ]
-              - required: [ targetPlayerId ]
-              - required: [ targetPlayerIds ]
-              - required: [ sourceOutcomeId ]
-              - required: [ targetOutcomeId ]
-
-    ActionRoundPassedPayload:
-      type: object
-      additionalProperties: false
-      properties:
-        gameId: { type: string, format: uuid }
-        eraNumber: { type: integer, minimum: 1 }
-        roundNumber: { type: integer, minimum: 1, maximum: 3 }
-        playerId: { type: string, format: uuid }
-      required: [ gameId, eraNumber, roundNumber, playerId ]
-
     ParadoxResolutionCardsOfferedPayload:
       type: object
       additionalProperties: false
@@ -545,27 +418,6 @@ components:
         eraNumber: { type: integer }
         playerId: { type: string, format: uuid }
       required: [ gameId, eraNumber, playerId ]
-
-    SpecialActionPlayedPayload:
-      type: object
-      description: >-
-        Only the identity coordinates are always present. `sourceEventId`/`sourceOutcomeId` carry THREAD's
-        current-era anchor; `targetEventId`/`targetOutcomeId`/`targetPlayerId` carry every special's target —
-        which of the three is populated (or none, for a no-target special) depends on `specialAction`. A
-        player-targeting special legitimately omits the event/outcome coordinates and vice versa.
-      properties:
-        gameId: { type: string, format: uuid }
-        eraNumber: { type: integer }
-        roundNumber: { type: integer }
-        playerId: { type: string, format: uuid }
-        faction: { $ref: '#/components/schemas/Faction' }
-        specialAction: { $ref: '#/components/schemas/SpecialAction' }
-        sourceEventId: { type: string, format: uuid }
-        sourceOutcomeId: { type: string, format: uuid }
-        targetEventId: { type: string, format: uuid }
-        targetOutcomeId: { type: string, format: uuid }
-        targetPlayerId: { type: string, format: uuid }
-      required: [ gameId, eraNumber, roundNumber, playerId, faction, specialAction ]
 
     PlayerJammedPayload:
       type: object
