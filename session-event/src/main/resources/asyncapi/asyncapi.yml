@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Session events
-  version: 8.1.0
+  version: 9.0.0
   description: Session module domain events published to game.events
 
 servers:
@@ -314,12 +314,6 @@ components:
     EventEnvelopeHeaders:
       $ref: './shared/envelope-headers.yaml#/EventEnvelopeHeaders'
 
-    MatchPoints:
-      $ref: './shared/match-points.yaml#/MatchPoints'
-
-    VictoryRules:
-      $ref: './shared/victory-rules.yaml#/VictoryRules'
-
     LobbyCreatedPayload:
       type: object
       properties:
@@ -387,17 +381,14 @@ components:
           items: { $ref: '#/components/schemas/GameStartedPlayer' }
         totalFactions: { type: integer }
         deckSize: { type: integer }
-        victory:
-          $ref: '#/components/schemas/VictoryRules'
-          description: How this game is won, fixed for its life from the effective rules.
         objectiveMarkRules:
           $ref: '#/components/schemas/ObjectiveMarkRules'
-      required: [ gameId, lobbyId, players, totalFactions, deckSize ]
+      required: [ gameId, lobbyId, players, totalFactions, deckSize, objectiveMarkRules ]
 
     ObjectiveMarkRules:
       type: object
       additionalProperties: false
-      description: Presence selects objective marks for the life of this game. Absence preserves legacy victory rules.
+      description: Objective marks are fixed at game start.
       required: [maxEras, maxMarksPerEra]
       properties:
         maxEras: { type: integer, const: 5 }
@@ -488,16 +479,12 @@ components:
       properties:
         playerId: { type: string, format: uuid }
         faction: { $ref: '#/components/schemas/Faction' }
-        score: { type: integer }
         objectiveMarks:
           type: integer
           minimum: 0
           maximum: 5
-          description: Final banked marks in objective mode, including abandoned players.
-        matchPoints:
-          $ref: '#/components/schemas/MatchPoints'
-          description: The seat's final cumulative match points. Present only under ERA_PLACEMENT.
-      required: [ playerId, faction, score ]
+          description: Final banked marks, including abandoned players.
+      required: [ playerId, faction, objectiveMarks ]
 
     GameEndedPayload:
       type: object
@@ -563,22 +550,9 @@ components:
         gameId: { type: string, format: uuid }
         winnerId: { type: string, format: uuid }
         faction: { $ref: '#/components/schemas/Faction' }
-        finalScore: { type: integer }
-        winType:
-          type: string
-          description: >-
-            The single condition reported for this winner: SCORE_THRESHOLD when the winner met
-            both conditions, otherwise the one condition met. See winConditions for every
-            condition the winner met.
-        winConditions:
-          type: array
-          items: { $ref: '#/components/schemas/WinCondition' }
-          minItems: 1
-          uniqueItems: true
-          description: >-
-            Every normal-victory condition this winner met, ordered SCORE_THRESHOLD before
-            FACTION_OBJECTIVE. The producer sends it on every event.
-      required: [ gameId, winnerId, faction, finalScore, winType ]
+        objectiveMarks: { type: integer, minimum: 0, maximum: 5 }
+        winType: { type: string, enum: [LAST_PLAYER_STANDING] }
+      required: [ gameId, winnerId, faction, objectiveMarks, winType ]
 
     FactionRevealedPlayerFactionResult:
       type: object
@@ -762,9 +736,6 @@ components:
 
     CardGrade:
       $ref: './shared/enums.yaml#/CardGrade'
-
-    WinCondition:
-      $ref: './shared/enums.yaml#/WinCondition'
 
     EventTheme:
       $ref: './shared/event-theme.yaml#/EventTheme'

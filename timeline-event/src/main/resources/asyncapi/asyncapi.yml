@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Timeline events
-  version: 7.13.0
+  version: 8.0.0
   description: >-
     Timeline service domain events published to timeline.events keyed by gameId.
     Retry immutable snapshots with the original identity. Discard incomplete or stale coordinates.
@@ -301,10 +301,7 @@ components:
       title: Outcome applied
       description: >-
         Reports the winning outcome and final probabilities of one event. `consequentialErasures` names the
-        outcome ids of this event whose erasure changed the winner. A producer at contract version 7.4.0 or
-        later always sends the list, and an empty list means no erasure changed the winner. An absent field
-        means the producer predates the field, so a consumer keeps its previous behaviour instead of assuming
-        there was no consequential erasure.
+        outcome ids whose erasure changed the winner. An empty list means no erasure changed the winner.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/OutcomeAppliedPayload' }
     EraResolutionCompleted:
@@ -454,9 +451,8 @@ components:
         Reports, once a round's priority-ordered resolution has applied its Annihilates, what one non-cancelled
         ANNIHILATE did to its target. erased and wasLeading are both evaluated against the event's state before
         that round's Annihilates applied, so neither depends on submission order within the round. A
-        service-to-service resolution fact: it assigns no points and is not delivered to players. game-service's
-        legacy scoring module credits ANNIHILATED_OUTCOME only when erased and wasLeading are both true.
-        In objective mode wasSoleLeading distinguishes a positive sole leader from a tie. Qualification
+        service-to-service resolution fact that is never delivered to players.
+        wasSoleLeading distinguishes a positive sole leader from a tie. Qualification
         arrives on EraResolutionCompleted.
       headers: { $ref: '#/components/schemas/EventEnvelopeHeaders' }
       payload: { $ref: '#/components/schemas/AnnihilationResolvedPayload' }
@@ -828,16 +824,10 @@ components:
       properties:
         gameId: { type: string, format: uuid }
         eraNumber: { type: integer }
-        paradoxId:
-          description: >-
-            First member of paradoxIds in facts from new producers; retained for consumers of older facts.
-          type: string
-          format: uuid
         paradoxIds:
           description: >-
             Every persistent paradox finding on this event, in deterministic order. A newly found paradox is
-            announced by ParadoxDetected before appearing here. New producers always populate this field;
-            older facts may omit it and report their finding through paradoxId alone.
+            announced by ParadoxDetected before appearing here.
           type: array
           minItems: 1
           uniqueItems: true
@@ -856,7 +846,7 @@ components:
           uniqueItems: true
           items: { type: string, format: uuid }
           default: [ ]
-      required: [ gameId, eraNumber, paradoxId, affectedEventId, carryForwardProbabilityState ]
+      required: [ gameId, eraNumber, paradoxIds, affectedEventId, carryForwardProbabilityState ]
 
     OutcomeAppliedProbabilityState:
       type: object
@@ -881,14 +871,12 @@ components:
             Annihilate or from a carried-forward Cascade. Match an entry to its annihilation fact by
             targetEventId and targetOutcomeId. An erasure that would leave a lone survivor above the 90% ceiling
             is rejected, so an event holds at most one erased outcome and this list has at most one entry in
-            practice; the schema does not limit it. Each id appears at most once. Producers at 7.4.0 or later
-            always send the field, using an empty list when no erasure changed the winner; an absent field means
-            the producer predates it, and a consumer then keeps its previous behaviour. Because the list is part
-            of the outcome message, a redelivery carries the identical list.
+            practice. Each id appears at most once. Send an empty list when no erasure changed the winner.
+            Redelivery carries the identical list.
           type: array
           uniqueItems: true
           items: { type: string, format: uuid }
-      required: [ gameId, eraNumber, eventId, winningOutcomeId, finalProbabilities ]
+      required: [ gameId, eraNumber, eventId, winningOutcomeId, finalProbabilities, consequentialErasures ]
 
     EraResolutionTerminalState:
       type: string
@@ -948,17 +936,14 @@ components:
           description: >-
             Exact set of envelope eventId values for AnnihilationResolved and CorruptInversionConfirmed
             emitted for this game and era across all rounds, including negative confirmations.
-            Wait for all named results before scoring. An empty set attests to none. Omission retains
-            legacy behavior. Exclude cancelled actions that emitted no result.
+            Wait for all named results. An empty set attests to none. Exclude cancelled actions without results.
         mimicCopyEventIds:
           type: array
           uniqueItems: true
           items: { type: string, format: uuid }
           description: >-
             Exact set of envelope eventId values for MimicCopyResolved emitted for this game and era,
-            including unsuccessful copies. Wait for these results before scoring only when the game's
-            scoring rules require a copied transfer. An empty set attests to none. Omission retains
-            legacy behavior.
+            including unsuccessful copies. An empty set attests to none.
         chainFactEventIds:
           type: array
           uniqueItems: true
@@ -966,19 +951,19 @@ components:
           description: >-
             Exact set of envelope eventId values for ChainLinkAdded, ChainCompleted, ChainBroken and
             ChainLinkInvalidated facts contributing to this game's era scoring, including cleared links.
-            Wait for all named facts before scoring. An empty set attests to none. Omission retains
-            legacy behavior. Exclude protection, threading, movement and post-game cleanup.
+            Wait for all named facts. An empty set attests to none.
+            Exclude protection, threading, movement and post-game cleanup.
         objectiveEvaluations:
           type: array
           description: >-
-            Required in objective mode. One result per committed player and none for other players.
-            Empty when nobody committed. Omitted in legacy games. Filter by playerId before projection.
+            One result per committed player and none for other players.
+            Empty when nobody committed. Filter by playerId before projection.
           items: { $ref: '#/components/schemas/ObjectiveEvaluation' }
         terminalResolutions:
           type: array
           minItems: 1
           items: { $ref: '#/components/schemas/EraTerminalResolution' }
-      required: [ gameId, eraNumber, terminalResolutions ]
+      required: [ gameId, eraNumber, terminalResolutions, actionFactEventIds, mimicCopyEventIds, chainFactEventIds, objectiveEvaluations ]
 
     PublicChainStatus:
       type: string
@@ -1103,10 +1088,9 @@ components:
             ANNIHILATE_ABSORBED: armed Tapestry absorbed an Annihilate against the link (absorbing rule configured).
             GAME_ENDED: the game ended with the link pending. OUTCOME_ANNIHILATED: the linked outcome was annihilated
             while Chain Conflict detection is off, so the link cleared at once; no chain penalty applies and it is
-            not a missed link. Optional so earlier producers and consumers stay
-            compatible: a producer at this version always sets it, and a consumer treats an absent cause as no miss.
+            not a missed link.
       required:
-        [ gameId, eraNumber, chainId, playerId, invalidatedEventId, invalidatedOutcomeId, chainLength ]
+        [ gameId, eraNumber, chainId, playerId, invalidatedEventId, invalidatedOutcomeId, chainLength, cause ]
 
     ThreadRejectedPayload:
       type: object

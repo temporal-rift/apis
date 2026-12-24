@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Projection API
   description: Per-player game state and shared game history queries
-  version: 11.2.0
+  version: 12.0.0
 
 servers:
   - url: /
@@ -146,7 +146,7 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        Selects objective mode for the entire game. Omission preserves legacy victory rules.
+      description: Objective marks are fixed at game start.
       required: [ maxEras, maxMarksPerEra ]
       properties:
         maxEras: { type: integer, minimum: 5, maximum: 5 }
@@ -331,7 +331,7 @@ components:
 
     PlayerInGame:
       type: object
-      required: [ playerId, score, isConnected ]
+      required: [ playerId, objectiveMarks, isConnected ]
       properties:
         objectiveMarks: { type: integer, minimum: 0, maximum: 5 }
         playerId:
@@ -341,8 +341,6 @@ components:
           type: string
           nullable: true
           description: The player's name from the game's starting roster.
-        score:
-          type: integer
         isConnected:
           type: boolean
         faction:
@@ -350,13 +348,6 @@ components:
             - $ref: '#/components/schemas/Faction'
           nullable: true
           description: Null until FactionRevealed.
-        matchPoints:
-          allOf:
-            - $ref: '#/components/schemas/MatchPoints'
-          description: >-
-            The player's cumulative era-placement match points, public to every participant: 0/1 before the first
-            era is placed. Present only under ERA_PLACEMENT; absent under TOTAL.
-
     ActionSummary:
       type: object
       required: [ playerId, skipped ]
@@ -625,11 +616,11 @@ components:
 
     SubmissionWindow:
       type: string
-      enum: [ HAND_SELECTION, DECLARATION, ACTION, PARADOX_RESOLUTION ]
+      enum: [ HAND_SELECTION, DECLARATION, PARADOX_RESOLUTION ]
 
     SubmissionChoice:
       type: string
-      enum: [ CARD, SPECIAL, PASS ]
+      enum: [ CARD, PASS ]
 
     MySubmission:
       type: object
@@ -641,10 +632,6 @@ components:
         eraNumber:
           type: integer
           minimum: 1
-        roundNumber:
-          type: integer
-          nullable: true
-          description: Action round for ACTION entries; null for every other window.
         window:
           allOf:
             - $ref: '#/components/schemas/SubmissionWindow'
@@ -656,30 +643,15 @@ components:
           allOf:
             - $ref: '#/components/schemas/SubmissionChoice'
           description: >-
-            The caller's choice in the window: CARD, SPECIAL or PASS for ACTION entries; CARD or PASS for
-            PARADOX_RESOLUTION entries; absent for every other window. A pass appears to other players only as a
-            neutral skip.
+            CARD or PASS for paradox resolution. Omitted for every other window.
         card:
           allOf:
             - $ref: '#/components/schemas/SubmittedCard'
           description: The caller's own submitted card; present only when choice is CARD.
-        specialAction:
-          allOf:
-            - $ref: '#/components/schemas/SpecialAction'
-          description: The caller's own submitted special; present only when choice is SPECIAL.
         targets:
           allOf:
             - $ref: '#/components/schemas/SubmissionTargets'
-          description: >-
-            Every target the caller's own card or special named; absent for a pass and for a decision that named
-            no target.
-        effect:
-          type: string
-          enum: [ BLOCKED_BY_CHAIN_PROTECTION ]
-          description: >-
-            Caller-only. Present only on the caller's own ACTION entry whose specialAction is ANNIHILATE and whose
-            Annihilate a chain protection blocked, so the target stayed eligible. No other player's response
-            carries it.
+          description: The caller’s own paradox resolution targets. Omitted for a pass.
 
     SubmittedCard:
       type: object
@@ -699,41 +671,14 @@ components:
 
     SubmissionTargets:
       type: object
-      description: >-
-        The targets of an accepted card or special, in the target mode that decision used; only the fields it named
-        are present. sourceEventId/sourceOutcomeId carry a Thread's current-era anchor or a Swing's source outcome.
+      description: Event and outcome named by the reactive card.
       properties:
         targetEventId:
           type: string
           format: uuid
-        targetEventIds:
-          type: array
-          minItems: 1
-          maxItems: 5
-          uniqueItems: true
-          items:
-            type: string
-            format: uuid
         targetOutcomeId:
           type: string
           format: uuid
-        sourceEventId:
-          type: string
-          format: uuid
-        sourceOutcomeId:
-          type: string
-          format: uuid
-        targetPlayerId:
-          type: string
-          format: uuid
-        targetPlayerIds:
-          type: array
-          minItems: 1
-          maxItems: 2
-          uniqueItems: true
-          items:
-            type: string
-            format: uuid
 
     EligibleResolutionCard:
       type: object
@@ -781,45 +726,13 @@ components:
         isAvailableThisRound:
           type: boolean
           description: >-
-            Whether the special can be used in the current action round. Advisory only; submitAction remains
-            authoritative.
+            Whether the special can be used in the current action round. The server validates the submitted plan.
         unavailableReason:
           allOf:
             - $ref: '#/components/schemas/SpecialActionUnavailableReason'
           nullable: true
           description: >-
             The reason the special is unavailable this round; non-null only when isAvailableThisRound is false.
-
-    ObjectiveProgress:
-      type: object
-      required: [ faction, progressCount, threshold, objectiveMet ]
-      description: >-
-        The caller's own cumulative progress toward their faction objective, computed by the owning
-        projection from consumed events. Scoped to the caller alone: no other player's counts, secret
-        picks, or streak state is ever included. Absent until the owner computes it and while the caller
-        has no assigned faction. Thresholds are owner-populated from the effective rules configuration;
-        clients SHALL use the transmitted threshold rather than hard-coding a constant.
-      properties:
-        faction:
-          allOf:
-            - $ref: '#/components/schemas/Faction'
-          description: The caller's assigned faction; mirrors myFaction when present.
-        progressCount:
-          type: integer
-          minimum: 0
-          description: >-
-            Caller-scoped cumulative progress. ERASERS: outcomes the caller annihilated. PROPHETS: events
-            resolved as written. REVISIONISTS: eras the caller's secret outcome won. WEAVERS: current chain
-            links (mirrors the public chain length). ACTIVISTS: current consecutive eras with a correct
-            declaration. A stalled declaration breaks that streak. The owner computes streaks server-side so
-            clients never reconstruct them from history.
-        threshold:
-          type: integer
-          minimum: 1
-          description: Progress count that satisfies the faction objective under the effective rules.
-        objectiveMet:
-          type: boolean
-          description: True once progressCount has reached threshold at an era boundary.
 
     GameWinner:
       type: object
@@ -834,34 +747,17 @@ components:
           nullable: true
         winType:
           type: string
-          enum: [ SCORE_THRESHOLD, FACTION_OBJECTIVE, LAST_PLAYER_STANDING ]
-          description: >-
-            How this winner met the win condition. Present for every winner of a WIN_CONDITION_MET ending and
-            absent for every other ending.
-        winConditions:
-          type: array
-          items: { $ref: '#/components/schemas/WinCondition' }
-          minItems: 1
-          uniqueItems: true
-          description: >-
-            Every condition this winner met, ordered SCORE_THRESHOLD before FACTION_OBJECTIVE.
-            Present exactly when winType is SCORE_THRESHOLD or FACTION_OBJECTIVE; absent for
-            LAST_PLAYER_STANDING and every special ending.
+          enum: [ LAST_PLAYER_STANDING ]
+          description: Present only for the last remaining player after abandonment.
 
     FinalScore:
       type: object
-      required: [ playerId, score ]
+      required: [ playerId, objectiveMarks ]
       properties:
         objectiveMarks: { type: integer, minimum: 0, maximum: 5 }
         playerId:
           type: string
           format: uuid
-        score:
-          type: integer
-        matchPoints:
-          allOf:
-            - $ref: '#/components/schemas/MatchPoints'
-          description: The player's final cumulative match points. Present only under ERA_PLACEMENT.
 
     GameResult:
       type: object
@@ -958,9 +854,8 @@ components:
     PlayerGameStateResponse:
       type: object
       description: >-
-        In objective mode include each objective field when its source exists. Known empty private lists
-        are empty arrays. Use banked totals independently of legacy scores, placement and objective progress.
-      required: [ gameId, eraNumber, phase, myHand, myScore, myRevealedIntel, activeEvents, players ]
+        Include each private field when its source exists. Known empty private lists are empty arrays.
+      required: [ gameId, eraNumber, phase, myHand, myObjectiveMarks, objectiveMarkRules, actionMode, myRevealedIntel, activeEvents, players ]
       properties:
         objectiveMarkRules: { $ref: '#/components/schemas/ObjectiveMarkRules' }
         myObjectiveMarks: { type: integer, minimum: 0, maximum: 5 }
@@ -979,11 +874,6 @@ components:
           format: uuid
         eraNumber:
           type: integer
-        victory:
-          allOf:
-            - $ref: '#/components/schemas/VictoryRules'
-          description: >-
-            How this game is won, public to every participant. Present whenever the game's start fact carried it.
         revision:
           type: integer
           minimum: 0
@@ -1037,8 +927,6 @@ components:
           uniqueItems: true
           items:
             $ref: '#/components/schemas/ActivistDeclarationMode'
-        myScore:
-          type: integer
         mySpecialActions:
           type: array
           description: >-
@@ -1051,7 +939,7 @@ components:
           description: >-
             The caller's own special-action availability for the current action round. Present only while the phase
             is ACTION_ROUND_1, ACTION_ROUND_2, or ACTION_ROUND_3 and the caller has an assigned faction; contains
-            exactly that faction's three specials. Advisory only: submitAction remains authoritative, and
+            exactly that faction's three specials. Advisory only: submitRoundPlan remains authoritative, and
             target-dependent or timeline-service prerequisite checks are not represented. Never carries another
             participant's availability.
           minItems: 3
@@ -1141,8 +1029,7 @@ components:
             $ref: '#/components/schemas/ExposeFact'
         actionMode:
           type: string
-          enum: [SINGLE_SLOT, TWO_SLOT]
-          description: Omitted for legacy producers. Absence indicates single-slot mode.
+          enum: [TWO_SLOT]
         myRoundPlan:
           allOf:
             - { $ref: '#/components/schemas/ActorRoundPlan' }
@@ -1155,9 +1042,8 @@ components:
         mySubmissions:
           type: array
           description: >-
-            The caller's own accepted decisions (hand selection, declaration, action-round and paradox-resolution
-            choices, including passes) with the caller's own card or special detail, for recovery after reload.
-            Never includes another player's decisions, resolved or not.
+            The caller's hand selection, declaration and paradox-resolution decisions.
+            Recover the caller's action round separately from myRoundPlan.
           items:
             $ref: '#/components/schemas/MySubmission'
         mySpecialBudgets:
@@ -1167,12 +1053,6 @@ components:
             example Seal). Scoped to the caller alone; opponent availability is never exposed.
           items:
             $ref: '#/components/schemas/SpecialBudget'
-        myObjectiveProgress:
-          allOf:
-            - $ref: '#/components/schemas/ObjectiveProgress'
-          description: >-
-            The caller's own progress toward their faction objective, including per-era and streak-based
-            objectives that history alone cannot reconstruct. Scoped to the caller alone.
         result:
           $ref: '#/components/schemas/GameResult'
         chain:
@@ -1349,30 +1229,6 @@ components:
     ParadoxType:
       $ref: '../shared/enums.yaml#/ParadoxType'
 
-    WinCondition:
-      $ref: '../shared/enums.yaml#/WinCondition'
-
-    MatchPoints:
-      $ref: '../shared/match-points.yaml#/MatchPoints'
-
-    VictoryRules:
-      $ref: '../shared/victory-rules.yaml#/VictoryRules'
-
-    EraStanding:
-      type: object
-      required: [ playerId, eraScore, eraAward ]
-      properties:
-        playerId:
-          type: string
-          format: uuid
-        eraScore:
-          type: integer
-          description: The points the player scored in this era.
-        eraAward:
-          allOf:
-            - $ref: '#/components/schemas/MatchPoints'
-          description: The match points this era awarded the player; tied players share their places' awards.
-
     ResolvedOutcome:
       type: object
       required: [ eventId, title, winningOutcomeId, winningOutcomeDescription ]
@@ -1403,7 +1259,7 @@ components:
 
     GameHistoryEra:
       type: object
-      required: [ eraNumber, outcomes, paradoxesCascaded, myHand ]
+      required: [ eraNumber, outcomes, paradoxesCascaded, myHand, objectiveMarks ]
       properties:
         objectiveMarks:
           type: array
@@ -1435,14 +1291,6 @@ components:
             recorded hand for the era. Never contains another player's cards.
           items:
             $ref: '#/components/schemas/DealtHandCard'
-        standings:
-          type: array
-          description: >-
-            The era's placement standings, public to every participant: one entry per player the game started with,
-            in seat order. Present only under ERA_PLACEMENT; absent under TOTAL.
-          items:
-            $ref: '#/components/schemas/EraStanding'
-
     GameHistoryResponse:
       type: object
       required: [ gameId, eras ]
