@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Session events
-  version: 9.0.0
+  version: 10.0.0
   description: Session module domain events published to game.events
 
 servers:
@@ -643,12 +643,17 @@ components:
         eraNumber: { type: integer }
         playerId: { type: string, format: uuid }
         selectionExpiresAt: { type: string, format: date-time }
+        requiredSelectionCount:
+          type: integer
+          description: Number of distinct offered cards to keep, including on timeout. Cannot exceed the offer size.
+          minimum: 4
+          maximum: 6
         cards:
           type: array
           minItems: 5
           maxItems: 9
           items: { $ref: '#/components/schemas/HandDealtCardInstance' }
-      required: [ gameId, eraNumber, playerId, selectionExpiresAt, cards ]
+      required: [ gameId, eraNumber, playerId, selectionExpiresAt, requiredSelectionCount, cards ]
 
     HandSelectionOrigin:
       type: string
@@ -663,6 +668,7 @@ components:
         selectionOrigin: { $ref: '#/components/schemas/HandSelectionOrigin' }
         cards:
           type: array
+          description: Exactly requiredSelectionCount original instances from the corresponding private deal.
           minItems: 4
           maxItems: 6
           items: { $ref: '#/components/schemas/HandDealtCardInstance' }
