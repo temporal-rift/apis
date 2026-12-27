@@ -19,9 +19,11 @@ class ContractLoader(yaml.SafeLoader):
 class UniqueContractKeys(unittest.TestCase):
     def test_contract_sources(self):
         root = Path(__file__).resolve().parents[2]
-        sources = list(root.glob("*/src/main/resources/**/*.y*ml"))
-        self.assertTrue(sources)
-        for path in sources:
+        modules = list(root.glob("*/src/main/resources/**/*.y*ml"))
+        shared = list((root / "shared-schemas").rglob("*.y*ml"))
+        self.assertTrue(modules)
+        self.assertTrue(shared)
+        for path in modules + shared:
             with self.subTest(spec=str(path.relative_to(root))):
                 yaml.load(path.read_text(encoding="utf-8"), Loader=ContractLoader)
 
