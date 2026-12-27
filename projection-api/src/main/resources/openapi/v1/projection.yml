@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Projection API
   description: Per-player game state and shared game history queries
-  version: 13.0.0
+  version: 13.0.1
 
 servers:
   - url: /
@@ -145,7 +145,6 @@ components:
     ObjectiveMarkRules:
       type: object
       additionalProperties: false
-      description: >-
       description: Objective marks are fixed at game start.
       required: [ maxEras, maxMarksPerEra ]
       properties:
