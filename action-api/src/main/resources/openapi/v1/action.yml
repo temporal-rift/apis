@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Action API
   description: Action round and paradox-resolution submission endpoints
-  version: 8.0.0
+  version: 8.1.0
 
 servers:
   - url: /
@@ -66,8 +66,8 @@ paths:
       tags: [ Action ]
       operationId: selectHand
       description: |
-        Selects the five cards that become the authenticated player's playable hand from that player's open,
-        seven-card current-era deal. The selection window is established by the private HandDealt event and ends at
+        Selects exactly requiredSelectionCount cards from the authenticated player's pending current-era deal.
+        The standard deal requires five of seven. The private HandDealt event opens the window, which ends at
         its selectionExpiresAt timestamp.
       parameters:
         - name: gameId
@@ -105,8 +105,8 @@ paths:
                 $ref: '#/components/schemas/ProblemDetail'
         '422':
           description: |
-            Invalid selection: one or more identifiers do not belong to the authenticated player's open seven-card
-            deal (`code: 422-11`). The request schema requires exactly five distinct identifiers.
+            Invalid selection (`code: 422-11`). An identifier is outside the player's pending deal or the
+            number of distinct identifiers differs from that deal's requiredSelectionCount.
           content:
             application/problem+json:
               schema:
@@ -311,9 +311,9 @@ components:
       properties:
         keptCardInstanceIds:
           type: array
-          description: Exactly five distinct cards from the authenticated player's pending seven-card deal.
-          minItems: 5
-          maxItems: 5
+          description: Distinct IDs from the owner's pending deal. Submit exactly its requiredSelectionCount.
+          minItems: 4
+          maxItems: 6
           uniqueItems: true
           items:
             type: string

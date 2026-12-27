@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Temporal Rift — Projection API
   description: Per-player game state and shared game history queries
-  version: 12.0.0
+  version: 13.0.0
 
 servers:
   - url: /
@@ -1087,7 +1087,7 @@ components:
         dealSlot:
           type: integer
           minimum: 1
-          maximum: 7
+          maximum: 9
 
     PendingHandSelection:
       type: object
@@ -1096,13 +1096,15 @@ components:
         cards:
           type: array
           description: The authenticated player's private pending deal, ordered by dealSlot.
-          minItems: 7
-          maxItems: 7
+          minItems: 5
+          maxItems: 9
           items:
             $ref: '#/components/schemas/DealtHandCard'
         requiredSelectionCount:
           type: integer
-          enum: [ 5 ]
+          description: Exact count from the owner's HandDealt event. Cannot exceed the offered card count.
+          minimum: 4
+          maximum: 6
         expiresAt:
           type: string
           format: date-time
